@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Avatar 3D Studio — 70mm f/2.8</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2316171d'/><circle cx='16' cy='16' r='8' fill='none' stroke='%23dfa96d' stroke-width='2.5'/></svg>">
+  <style>
+    :root {
+      color-scheme: only dark;
+      --bg: #0f1013;
+      --glass: rgba(18, 19, 24, 0.74);
+      --drawer-bg: rgba(19, 20, 26, 0.94);
+      --border: rgba(255, 255, 255, 0.13);
+      --text: #f3f1ec;
+      --muted: #a6a39c;
+      --accent: #dfa96d;
+      --accent-ink: #17130e;
+      --pass: #4ade80;
+      --fail: #f87171;
+      --radius: 12px;
+      accent-color: var(--accent);
+      scrollbar-color: #5c5a55 #18191f;
+      scrollbar-width: auto;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    ::selection { background: var(--accent); color: var(--accent-ink); }
+
+    .stage-wrap {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #141416;
+    }
+
+    canvas#viewport {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    canvas#viewport:active { cursor: grabbing; }
+    canvas#viewport.focus-pick { cursor: crosshair; }
+
+    .vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 62%, rgba(8, 8, 11, 0.34) 100%);
+    }
+
+    .title-chip {
+      position: absolute;
+      top: 18px;
+      left: 20px;
+      pointer-events: none;
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+    }
+    .title-chip h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      text-transform: capitalize;
+      color: rgba(245, 243, 239, 0.95);
+    }
+    .title-chip span {
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(245, 243, 239, 0.68);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .visitor-dock {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100vw - 32px);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      background: var(--glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.40);
+      z-index: 10;
+    }
+
+    .dock-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .dock-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 3px;
+      flex-shrink: 0;
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(243, 241, 236, 0.86);
+      padding: 6px 12px;
+      font-size: 12px;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      user-select: none;
+    }
+    button:hover { background: rgba(255, 255, 255, 0.10); color: var(--text); }
+    button:focus-visible, input:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    button.active {
+      background: rgba(223, 169, 109, 0.22);
+      border-color: rgba(223, 169, 109, 0.50);
+      color: var(--accent);
+    }
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+    }
+    button.primary:hover { background: #e9b77f; color: var(--accent-ink); }
+    button.subtle-outline {
+      border-color: var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 9px;
+    }
+    button.subtle-outline:hover {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .toast {
+      position: absolute;
+      bottom: 78px;
+      left: 50%;
+      transform: translateX(-50%) translateY(6px);
+      background: var(--glass);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      color: var(--text);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 12;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .focus-ring {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      border: 1.5px solid var(--accent);
+      border-radius: 50%;
+      transform: translate(-50%, -50%) scale(0.7);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease, transform 0.25s ease;
+    }
+    .focus-ring.ping { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+    .drop-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(12, 13, 17, 0.82);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+      z-index: 30;
+    }
+    .drop-overlay.active { opacity: 1; pointer-events: auto; }
+    .drop-box {
+      border: 2px dashed var(--accent);
+      border-radius: 18px;
+      padding: 36px 48px;
+      text-align: center;
+      background: rgba(22, 23, 29, 0.94);
+    }
+    .drop-box h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+    .drop-box p { margin: 0; color: var(--muted); }
+
+    @supports not selector(:popover-open) {
+      [popover]:not(.\:popover-open) { display: none; }
+    }
+
+    aside#studio-drawer[popover] {
+      margin: 0;
+      inset: 14px 14px 14px auto;
+      width: min(340px, calc(100vw - 28px));
+      height: calc(100vh - 28px);
+      padding: 18px 16px 22px;
+      background-color: var(--drawer-bg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: -12px 0 40px rgba(0, 0, 0, 0.55);
+      overflow-y: auto;
+      flex-direction: column;
+      gap: 16px;
+    }
+    aside#studio-drawer[popover]:is(:popover-open, .\:popover-open) { display: flex; }
+    aside#studio-drawer::backdrop { background: rgba(6, 7, 10, 0.25); }
+
+    .drawer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .drawer-header h2 { margin: 0; font-size: 14px; font-weight: 600; }
+    .drawer-close {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .section { display: flex; flex-direction: column; gap: 10px; }
+    .section-title {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .ref-preview { display: none; flex-direction: column; gap: 8px; }
+    .ref-preview.has-image { display: flex; }
+    .ref-preview img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0a0b0d;
+    }
+
+    .btn-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+    .control { display: flex; flex-direction: column; gap: 4px; }
+    .control-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+    .control-val { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 500; }
+    input[type="range"] { width: 100%; margin: 2px 0; cursor: pointer; }
+
+    .checkbox-row { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
+    .checkbox-row input[type="checkbox"] { width: 15px; height: 15px; margin: 0; cursor: pointer; }
+
+    @supports not (accent-color: var(--accent)) {
+      input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; }
+      input[type="range"]::-webkit-slider-runnable-track {
+        height: 6px; border-radius: 3px;
+        background: linear-gradient(to right, var(--accent) var(--progress, 50%), #353742 var(--progress, 50%));
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none; height: 14px; width: 14px; border-radius: 50%;
+        background: var(--accent); margin-top: -4px;
+      }
+    }
+
+    details {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, 0.03);
+      padding: 8px 12px;
+    }
+    details summary { cursor: pointer; font-size: 12px; font-weight: 500; color: var(--muted); user-select: none; }
+    details[open] summary { color: var(--text); margin-bottom: 10px; }
+
+    .meta-grid { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 12px; }
+    .meta-k { color: var(--muted); }
+    .meta-v { text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: middle; }
+    .dot.pass { background: var(--pass); }
+    .dot.fail { background: var(--fail); }
+
+    .file-input-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .divider { height: 1px; background: var(--border); }
+
+    @media (max-width: 720px) {
+      .visitor-dock { flex-wrap: wrap; justify-content: center; border-radius: 18px; }
+      .dock-sep { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage-wrap" id="stageWrap">
+    <canvas id="viewport"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <header class="title-chip">
+      <h1 id="avatarLabel">Studio 3D</h1>
+      <span id="lensReadout">70mm · f/2.8</span>
+    </header>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="focus-ring" id="focusRing"></div>
+
+    <nav class="visitor-dock" aria-label="Contrôles de la vue 3D">
+      <div class="dock-group" role="group" aria-label="Intérieur">
+        <button type="button" class="active" data-backdrop="penthouse">Penthouse</button>
+        <button type="button" data-backdrop="galerie">Travertin</button>
+        <button type="button" data-backdrop="attique">Attique</button>
+      </div>
+
+      <span class="dock-sep" aria-hidden="true"></span>
+
+      <div class="dock-group" role="group" aria-label="Cadrage">
+        <button type="button" class="active" data-shot="portrait">Portrait</button>
+        <button type="button" data-shot="threequarter">3/4</button>
+        <button type="button" data-shot="full">En pied</button>
+      </div>
+
+      <span class="dock-sep" aria-hidden="true"></span>
+
+      <button type="button" class="primary" id="exportBtn">Exporter PNG</button>
+      <button type="button" id="drawerTrigger" popovertarget="studio-drawer" aria-label="Ouvrir le panneau infos et réglages">
+        Infos &amp; Studio
+      </button>
+    </nav>
+
+    <aside id="studio-drawer" popover="auto" aria-label="Informations et réglages avancés">
+      <div class="drawer-header">
+        <h2>Infos &amp; Studio</h2>
+        <button type="button" class="drawer-close" id="drawerCloseBtn" popovertarget="studio-drawer" popovertargetaction="hide" aria-label="Fermer">✕</button>
+      </div>
+
+      <section class="section">
+        <h3 class="section-title">Optique &amp; Profondeur de champ</h3>
+        <label class="checkbox-row">
+          <input type="checkbox" id="dofToggle" checked>
+          <span>Bokeh 70 mm actif</span>
+        </label>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="focalSlider">Focale (eq. 35 mm)</label>
+            <span class="control-val" id="focalVal">70 mm</span>
+          </div>
+          <input type="range" id="focalSlider" min="35" max="135" step="1" value="70">
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="fstopSlider">Ouverture</label>
+            <span class="control-val" id="fstopVal">f/2.8</span>
+          </div>
+          <input type="range" id="fstopSlider" min="1.4" max="8.0" step="0.2" value="2.8">
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="focusOffsetSlider">Mise au point (<span id="focusDistLabel">AF</span>)</label>
+            <span class="control-val" id="focusOffsetVal">0.00 m</span>
+          </div>
+          <input type="range" id="focusOffsetSlider" min="-0.60" max="0.60" step="0.01" value="0">
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="exposureSlider">Exposition</label>
+            <span class="control-val" id="exposureVal">1.00</span>
+          </div>
+          <input type="range" id="exposureSlider" min="0.55" max="1.65" step="0.05" value="1.00">
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="subtle-outline" id="pickFocusBtn">Pointer le focus</button>
+          <button type="button" class="subtle-outline" id="resetFocusBtn">Auto-focus</button>
+        </div>
+      </section>
+
+      <div class="divider"></div>
+
+      <section class="section">
+        <h3 class="section-title">Bundle (.zip / .glb)</h3>
+        <input type="file" id="fileInput" class="file-input-hidden" accept=".zip,.glb">
+        <button type="button" class="subtle-outline" id="loadBtn">Charger un autre .zip ou .glb</button>
+        <div class="btn-row" id="meshVariantRow" style="display:none;">
+          <button type="button" class="subtle-outline active" id="btnTextured">Texturé</button>
+          <button type="button" class="subtle-outline" id="btnShape">Shape brut</button>
+        </div>
+      </section>
+
+      <section class="section ref-preview" id="refPreview">
+        <div class="divider"></div>
+        <h3 class="section-title">Photo 2D originale</h3>
+        <img id="refImg" alt="Portrait 2D original" width="300" height="300">
+      </section>
+
+      <details id="techDetails">
+        <summary>Détails techniques</summary>
+        <div class="meta-grid">
+          <span class="meta-k">Statut</span><span class="meta-v"><span class="dot" id="statusDot"></span><span id="metaStatus">—</span></span>
+          <span class="meta-k">Pipeline</span><span class="meta-v" id="metaPipeline">—</span>
+          <span class="meta-k">Triangles</span><span class="meta-v" id="metaTris">—</span>
+          <span class="meta-k">Seed</span><span class="meta-v" id="metaSeed">—</span>
+          <span class="meta-k">Durée</span><span class="meta-v" id="metaTime">—</span>
+        </div>
+      </details>
+    </aside>
+
+    <div class="drop-overlay" id="dropOverlay">
+      <div class="drop-box">
+        <h2>Dépose ton bundle .zip ou .glb</h2>
+        <p>Chargement local instantané dans le navigateur</p>
+      </div>
+    </div>
+  </main>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
+      import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js');
+    }
+
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { unzipSync } from 'fflate';
+
+    // --- DOM refs ---
+    const stageWrap = document.getElementById('stageWrap');
+    const canvas = document.getElementById('viewport');
+    const dropOverlay = document.getElementById('dropOverlay');
+    const focusRing = document.getElementById('focusRing');
+    const toast = document.getElementById('toast');
+    const fileInput = document.getElementById('fileInput');
+    const statusDot = document.getElementById('statusDot');
+    const avatarLabel = document.getElementById('avatarLabel');
+    const lensReadout = document.getElementById('lensReadout');
+    const focusDistLabel = document.getElementById('focusDistLabel');
+    const refPreview = document.getElementById('refPreview');
+    const refImg = document.getElementById('refImg');
+    const meshVariantRow = document.getElementById('meshVariantRow');
+    const btnTextured = document.getElementById('btnTextured');
+    const btnShape = document.getElementById('btnShape');
+    const dofToggle = document.getElementById('dofToggle');
+    const focalSlider = document.getElementById('focalSlider');
+    const fstopSlider = document.getElementById('fstopSlider');
+    const focusOffsetSlider = document.getElementById('focusOffsetSlider');
+    const exposureSlider = document.getElementById('exposureSlider');
+    const pickFocusBtn = document.getElementById('pickFocusBtn');
+    const resetFocusBtn = document.getElementById('resetFocusBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const drawerEl = document.getElementById('studio-drawer');
+    const drawerTrigger = document.getElementById('drawerTrigger');
+    const drawerCloseBtn = document.getElementById('drawerCloseBtn');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+    }
+
+    drawerCloseBtn.addEventListener('click', () => {
+      requestAnimationFrame(() => drawerTrigger.focus());
+    });
+
+    if (!CSS.supports('accent-color', 'auto')) {
+      for (const s of document.querySelectorAll('input[type="range"]')) {
+        const sync = () => {
+          const pct = ((Number(s.value) - Number(s.min)) / (Number(s.max) - Number(s.min))) * 100;
+          s.style.setProperty('--progress', `${pct}%`);
+        };
+        sync();
+        s.addEventListener('input', sync);
+      }
+    }
+
+    // --- Three.js Renderer (capped at 25 FPS max + render-on-demand for silent Mac!) ---
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.VSMShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.background = new THREE.Color(0xcfd9e6);
+
+    const camera = new THREE.PerspectiveCamera(19.45, 1, 0.1, 45);
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.51;
+    controls.minPolarAngle = Math.PI * 0.18;
+    controls.minDistance = 0.7;
+    controls.maxDistance = 4.3;
+
+    // --- Post-processing: Real Progressive Optical Bokeh (z-buffer of the luxury interior!) ---
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bokehPass = new BokehPass(scene, camera, {
+      focus: 2.25,
+      aperture: 0.0017,
+      maxblur: 0.010,
+    });
+    composer.addPass(bokehPass);
+    composer.addPass(new OutputPass());
+
+    // --- High-Res Procedural PBR Architectural Textures (Oak Parquet, Honed Travertine, Lime Plaster) ---
+    function makeOakParquetTextures(dark = false) {
+      const size = 1024;
+      const cDiff = document.createElement('canvas');
+      cDiff.width = cDiff.height = size;
+      const ctx = cDiff.getContext('2d');
+
+      const cRough = document.createElement('canvas');
+      cRough.width = cRough.height = size;
+      const rctx = cRough.getContext('2d');
+
+      const plankRows = 8;
+      const plankH = size / plankRows;
+
+      for (let row = 0; row < plankRows; row++) {
+        const y = row * plankH;
+        const offset = (row % 2) * (size * 0.5);
+        for (let col = -1; col < 3; col++) {
+          const x = col * (size * 0.5) + offset;
+          const tone = (Math.sin(row * 17.3 + col * 31.7) * 0.5 + 0.5);
+          const baseL = dark ? 24 + tone * 7 : 67 + tone * 8;
+          const baseS = dark ? 18 : 26;
+          const baseH = dark ? 28 : 33;
+          ctx.fillStyle = `hsl(${baseH}, ${baseS}%, ${baseL}%)`;
+          ctx.fillRect(x, y, size * 0.5, plankH);
+
+          const roughVal = Math.round((dark ? 115 : 128) + tone * 22);
+          rctx.fillStyle = `rgb(${roughVal},${roughVal},${roughVal})`;
+          rctx.fillRect(x, y, size * 0.5, plankH);
+
+          // Fine wood grain fibers
+          for (let g = 0; g < 26; g++) {
+            const gy = y + (g / 26) * plankH + (Math.sin(g * 4.1 + row) * 2);
+            ctx.strokeStyle = dark
+              ? `rgba(12, 8, 5, ${0.06 + (g % 3) * 0.025})`
+              : `rgba(110, 82, 52, ${0.05 + (g % 3) * 0.02})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(x, gy);
+            ctx.bezierCurveTo(x + size * 0.16, gy + 2, x + size * 0.34, gy - 2, x + size * 0.5, gy);
+            ctx.stroke();
+          }
+
+          // Clean micro-bevel plank seams
+          ctx.strokeStyle = dark ? 'rgba(8,6,5,0.55)' : 'rgba(95,76,56,0.30)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 0.5, y + 0.5, size * 0.5 - 1, plankH - 1);
+        }
+      }
+
+      const map = new THREE.CanvasTexture(cDiff);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(3.2, 3.2);
+      map.anisotropy = 8;
+
+      const roughnessMap = new THREE.CanvasTexture(cRough);
+      roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+      roughnessMap.repeat.set(3.2, 3.2);
+      return { map, roughnessMap };
+    }
+
+    function makeTravertineTextures() {
+      const size = 1024;
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ddd6ca';
+      ctx.fillRect(0, 0, size, size);
+
+      // Subtle mineral travertine veins
+      for (let i = 0; i < 160; i++) {
+        const y = (i / 160) * size;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(182,171,155,0.16)' : 'rgba(245,241,234,0.18)';
+        ctx.fillRect(0, y, size, 3 + (i % 5));
+      }
+      // Large-format 2x2 luxury stone slab joints (2mm)
+      ctx.strokeStyle = 'rgba(135, 126, 114, 0.32)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, size / 2 - 2, size / 2 - 2);
+      ctx.strokeRect(size / 2 + 1, 1, size / 2 - 2, size / 2 - 2);
+      ctx.strokeRect(1, size / 2 + 1, size / 2 - 2, size / 2 - 2);
+      ctx.strokeRect(size / 2 + 1, size / 2 + 1, size / 2 - 2, size / 2 - 2);
+
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(3.5, 3.5);
+      map.anisotropy = 8;
+      return { map };
+    }
+
+    function makeMineralWallTexture(baseHex, grainAlpha = 0.04) {
+      const size = 512;
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 900; i++) {
+        const x = (Math.sin(i * 12.9898) * 0.5 + 0.5) * size;
+        const y = (Math.sin(i * 78.233) * 0.5 + 0.5) * size;
+        const r = 10 + (i % 34);
+        ctx.fillStyle = i % 2 === 0
+          ? `rgba(255,255,255,${grainAlpha})`
+          : `rgba(80,72,62,${grainAlpha})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(2, 2);
+      return map;
+    }
+
+    function makeAbstractArtTexture(dark = false) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 680;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = dark ? '#2a2826' : '#ebe5db';
+      ctx.fillRect(0, 0, 512, 680);
+      // Minimalist Swiss architectural relief strokes
+      ctx.fillStyle = dark ? '#3a3530' : '#d8cfc2';
+      ctx.beginPath();
+      ctx.arc(240, 310, 150, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = dark ? '#1d1c1b' : '#c6baa8';
+      ctx.fillRect(120, 390, 270, 140);
+      ctx.strokeStyle = dark ? 'rgba(223,169,109,0.55)' : 'rgba(92,78,62,0.45)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(90, 210);
+      ctx.lineTo(420, 490);
+      ctx.stroke();
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // --- Architectural Lighting ---
+    const lightsGroup = new THREE.Group();
+    scene.add(lightsGroup);
+
+    // Primary daylight entering from the large panoramic window + soft angled studio fill
+    const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.55);
+    keyLight.position.set(2.3, 3.3, 2.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 11;
+    keyLight.shadow.camera.left = -2.2;
+    keyLight.shadow.camera.right = 2.2;
+    keyLight.shadow.camera.top = 2.8;
+    keyLight.shadow.camera.bottom = -0.5;
+    keyLight.shadow.bias = -0.0008;
+    keyLight.shadow.radius = 7;
+    keyLight.shadow.blurSamples = 20;
+    lightsGroup.add(keyLight);
+
+    const windowRimLight = new THREE.DirectionalLight(0xeef5ff, 0.95);
+    windowRimLight.position.set(-1.4, 2.5, -3.2);
+    lightsGroup.add(windowRimLight);
+
+    const warmInteriorFill = new THREE.PointLight(0xffdfba, 2.2, 8, 2);
+    warmInteriorFill.position.set(2.2, 2.6, 1.0);
+    lightsGroup.add(warmInteriorFill);
+
+    // Soft ambient-occlusion contact disk directly under shoes
+    const aoCanvas = document.createElement('canvas');
+    aoCanvas.width = aoCanvas.height = 256;
+    const aoCtx = aoCanvas.getContext('2d');
+    const aoGrad = aoCtx.createRadialGradient(128, 128, 10, 128, 128, 124);
+    aoGrad.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
+    aoGrad.addColorStop(0.5, 'rgba(0, 0, 0, 0.12)');
+    aoGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    aoCtx.fillStyle = aoGrad;
+    aoCtx.fillRect(0, 0, 256, 256);
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.1, 1.1),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(aoCanvas), transparent: true, depthWrite: false })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.002;
+    scene.add(contactShadow);
+
+    // --- True Luxury New-Build Swiss Apartment Architecture (HDRI visible ONLY through window!) ---
+    const roomGroup = new THREE.Group();
+    scene.add(roomGroup);
+
+    function clearGroup(group) {
+      while (group.children.length) {
+        const obj = group.children.pop();
+        obj.traverse((c) => {
+          if (c.geometry) c.geometry.dispose();
+          if (c.material) {
+            const mats = Array.isArray(c.material) ? c.material : [c.material];
+            mats.forEach((m) => {
+              if (m.map) m.map.dispose();
+              if (m.roughnessMap) m.roughnessMap.dispose();
+              m.dispose();
+            });
+          }
+        });
+      }
+    }
+
+    function buildLuxuryInterior(style) {
+      clearGroup(roomGroup);
+      const isDark = style === 'attique';
+      const isTravertine = style === 'galerie';
+
+      const roomW = 6.4;
+      const roomH = 3.15;
+      const backZ = -3.35;
+      const frontZ = 4.6;
+      const roomD = frontZ - backZ;
+      const centerZ = (backZ + frontZ) * 0.5;
+
+      // 1. Luxury Floor (Oak Parquet or Honed Travertine)
+      let floorMat;
+      if (isTravertine) {
+        const { map } = makeTravertineTextures();
+        floorMat = new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0.04 });
+      } else {
+        const { map, roughnessMap } = makeOakParquetTextures(isDark);
+        floorMat = new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 0.52, metalness: 0.04 });
+      }
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, 0, centerZ);
+      floor.receiveShadow = true;
+      roomGroup.add(floor);
+
+      // 2. Mineral Plaster Walls & Matte Ceiling
+      const wallHex = isDark ? '#272625' : (isTravertine ? '#e7e1d7' : '#efebe3');
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: makeMineralWallTexture(wallHex, isDark ? 0.03 : 0.035),
+        roughness: 0.88,
+        metalness: 0.02,
+      });
+      const ceilingMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x1e1d1c : 0xf4f1ec,
+        roughness: 0.92,
+      });
+
+      // Ceiling + recessed warm architectural LED cove strip near back window
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), ceilingMat);
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.set(0, roomH, centerZ);
+      roomGroup.add(ceiling);
+
+      const ledStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(roomW - 0.6, 0.025, 0.06),
+        new THREE.MeshBasicMaterial({ color: isDark ? 0xffd7a3 : 0xfff5e4 })
+      );
+      ledStrip.position.set(0, roomH - 0.02, backZ + 0.16);
+      roomGroup.add(ledStrip);
+
+      // Left, Right & Front enclosing walls (so HDRI is NEVER visible except through the panoramic window!)
+      const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(roomD, roomH), wallMat);
+      leftWall.rotation.y = Math.PI / 2;
+      leftWall.position.set(-roomW / 2, roomH / 2, centerZ);
+      leftWall.receiveShadow = true;
+      roomGroup.add(leftWall);
+
+      const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(roomD, roomH), wallMat);
+      rightWall.rotation.y = -Math.PI / 2;
+      rightWall.position.set(roomW / 2, roomH / 2, centerZ);
+      rightWall.receiveShadow = true;
+      roomGroup.add(rightWall);
+
+      const frontWall = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomH), wallMat);
+      frontWall.rotation.y = Math.PI;
+      frontWall.position.set(0, roomH / 2, frontZ);
+      roomGroup.add(frontWall);
+
+      // 3. Back Wall with Floor-to-Ceiling Panoramic Window Opening (left-to-center: x from -2.35 to +1.15)
+      // Right solid architectural pier (x: +1.15 to +3.20 -> width 2.05) — holds console & minimalist framed art!
+      const rightPier = new THREE.Mesh(new THREE.BoxGeometry(2.05, roomH, 0.24), wallMat);
+      rightPier.position.set(2.175, roomH / 2, backZ);
+      rightPier.receiveShadow = true;
+      roomGroup.add(rightPier);
+
+      // Left solid pier (x: -3.20 to -2.35 -> width 0.85)
+      const leftPier = new THREE.Mesh(new THREE.BoxGeometry(0.85, roomH, 0.24), wallMat);
+      leftPier.position.set(-2.775, roomH / 2, backZ);
+      roomGroup.add(leftPier);
+
+      // Header lintel above window (y: 2.86 to 3.15)
+      const header = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.30, 0.24), wallMat);
+      header.position.set(-0.60, roomH - 0.15, backZ);
+      roomGroup.add(header);
+
+      // Ultra-slim matte black architectural aluminum window mullions
+      const aluMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.38, metalness: 0.72 });
+      for (const mx of [-2.35, -0.60, 1.15]) {
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.045, 2.88, 0.09), aluMat);
+        mullion.position.set(mx, 1.44, backZ);
+        roomGroup.add(mullion);
+      }
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(3.54, 0.045, 0.09), aluMat);
+      topRail.position.set(-0.60, 2.85, backZ);
+      roomGroup.add(topRail);
+      const bottomTrack = new THREE.Mesh(new THREE.BoxGeometry(3.54, 0.025, 0.10), aluMat);
+      bottomTrack.position.set(-0.60, 0.012, backZ);
+      roomGroup.add(bottomTrack);
+
+      // Subtle exterior luxury terrace slab + glass balustrade visible outside the window
+      const terraceMat = new THREE.MeshStandardMaterial({ color: 0xd6d0c6, roughness: 0.75 });
+      const terrace = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.12, 2.4), terraceMat);
+      terrace.position.set(-0.6, -0.06, backZ - 1.3);
+      roomGroup.add(terrace);
+
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.16,
+        roughness: 0.08,
+        metalness: 0.1,
+      });
+      const balustrade = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.02, 0.02), glassMat);
+      balustrade.position.set(-0.6, 0.52, backZ - 2.35);
+      roomGroup.add(balustrade);
+      const railTop = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.025, 0.035), aluMat);
+      railTop.position.set(-0.6, 1.04, backZ - 2.35);
+      roomGroup.add(railTop);
+
+      // Sheer white linen floor-to-ceiling curtain softly framing the left edge of the window
+      const curtainMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0xaba59b : 0xf6f3ee,
+        roughness: 0.95,
+        transparent: true,
+        opacity: 0.88,
+      });
+      for (let i = 0; i < 6; i++) {
+        const pleat = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 2.95, 16), curtainMat);
+        pleat.position.set(-2.36 + i * 0.075, 1.48, backZ + 0.18 + (i % 2) * 0.02);
+        roomGroup.add(pleat);
+      }
+
+      // 4. Minimalist Luxury Credenza / Travertine Console + Framed Architectural Canvas on right pier
+      const stoneMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x3b3834 : 0xdcd5c9,
+        roughness: 0.45,
+        metalness: 0.04,
+      });
+      const consoleTop = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.07, 0.44), stoneMat);
+      consoleTop.position.set(2.12, 0.76, backZ + 0.36);
+      consoleTop.castShadow = true;
+      consoleTop.receiveShadow = true;
+      roomGroup.add(consoleTop);
+
+      for (const lx of [1.56, 2.68]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.73, 24), stoneMat);
+        leg.position.set(lx, 0.365, backZ + 0.36);
+        leg.castShadow = true;
+        roomGroup.add(leg);
+      }
+
+      // Sculptural ceramic vessel + warm brushed-brass designer lamp on console
+      const vaseMat = new THREE.MeshStandardMaterial({ color: isDark ? 0xcfc7bc : 0x3b3835, roughness: 0.65 });
+      const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.095, 0.28, 24), vaseMat);
+      vase.position.set(1.68, 0.935, backZ + 0.36);
+      roomGroup.add(vase);
+
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9a56b, roughness: 0.28, metalness: 0.85 });
+      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.24, 24), brassMat);
+      lampBase.position.set(2.56, 0.915, backZ + 0.36);
+      roomGroup.add(lampBase);
+      const lampGlobe = new THREE.Mesh(
+        new THREE.SphereGeometry(0.095, 24, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffe8c6 })
+      );
+      lampGlobe.position.set(2.56, 1.11, backZ + 0.36);
+      roomGroup.add(lampGlobe);
+
+      // Minimalist framed architectural art on the right pier
+      const frameOak = new THREE.MeshStandardMaterial({ color: isDark ? 0x1b1918 : 0x8f7354, roughness: 0.55 });
+      const artFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.22, 0.035), frameOak);
+      artFrame.position.set(2.12, 1.82, backZ + 0.14);
+      roomGroup.add(artFrame);
+      const artCanvas = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.84, 1.14),
+        new THREE.MeshStandardMaterial({ map: makeAbstractArtTexture(isDark), roughness: 0.85 })
+      );
+      artCanvas.position.set(2.12, 1.82, backZ + 0.16);
+      roomGroup.add(artCanvas);
+
+      // Recessed dark skirting along right pier & side walls
+      const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1e1d1c, roughness: 0.7 });
+      const skirtBack = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.04, 0.02), skirtMat);
+      skirtBack.position.set(2.175, 0.02, backZ + 0.125);
+      roomGroup.add(skirtBack);
+    }
+
+    // --- Exterior Daylight HDRIs (used ONLY for IBL lighting + view outside the panoramic window!) ---
+    const EXTERIOR_PRESETS = {
+      penthouse: {
+        label: 'Penthouse',
+        url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/lakeside_sunrise_2k.hdr',
+        rotDeg: 40,
+        envIntensity: 0.85,
+        bgIntensity: 1.05,
+        keyIntensity: 1.45,
+        keyColor: 0xfff5e7,
+        rimIntensity: 0.95,
+        fillIntensity: 1.8,
+      },
+      galerie: {
+        label: 'Travertin',
+        url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/alps_field_2k.hdr',
+        rotDeg: 110,
+        envIntensity: 0.90,
+        bgIntensity: 1.08,
+        keyIntensity: 1.50,
+        keyColor: 0xfffaf2,
+        rimIntensity: 0.90,
+        fillIntensity: 1.5,
+      },
+      attique: {
+        label: 'Attique',
+        url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/qwantani_dusk_2_2k.hdr',
+        rotDeg: 18,
+        envIntensity: 0.70,
+        bgIntensity: 0.95,
+        keyIntensity: 1.20,
+        keyColor: 0xffe4c4,
+        rimIntensity: 1.15,
+        fillIntensity: 2.8,
+      },
+    };
+
+    const rgbeLoader = new RGBELoader();
+    rgbeLoader.setDataType(THREE.HalfFloatType);
+    const hdriCache = new Map();
+    let currentBackdrop = 'penthouse';
+    let hdriRequestId = 0;
+
+    async function setBackdrop(name) {
+      const cfg = EXTERIOR_PRESETS[name];
+      if (!cfg) return;
+      currentBackdrop = name;
+      const reqId = ++hdriRequestId;
+
+      document.querySelectorAll('[data-backdrop]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.backdrop === name);
+      });
+
+      buildLuxuryInterior(name);
+      keyLight.intensity = cfg.keyIntensity;
+      keyLight.color.setHex(cfg.keyColor);
+      windowRimLight.intensity = cfg.rimIntensity;
+      warmInteriorFill.intensity = cfg.fillIntensity;
+      requestRender(true);
+
+      try {
+        let tex = hdriCache.get(name);
+        if (!tex) {
+          tex = await rgbeLoader.loadAsync(cfg.url);
+          tex.mapping = THREE.EquirectangularReflectionMapping;
+          hdriCache.set(name, tex);
+        }
+        if (reqId !== hdriRequestId) return;
+
+        const rad = THREE.MathUtils.degToRad(cfg.rotDeg);
+        scene.environment = tex;
+        scene.background = tex;
+        scene.environmentIntensity = cfg.envIntensity;
+        scene.backgroundIntensity = cfg.bgIntensity;
+        scene.backgroundRotation.set(0, rad, 0);
+        scene.environmentRotation.set(0, rad, 0);
+        updateOptics();
+        requestRender(true);
+      } catch (err) {
+        showToast(`Vue extérieure ${cfg.label} indisponible hors-ligne.`);
+      }
+    }
+
+    // --- Subject Container & Demo Placeholder ---
+    const avatarRoot = new THREE.Group();
+    scene.add(avatarRoot);
+
+    let avatarHeight = 1.75;
+    let customFocusPoint = null;
+    let pickFocusMode = false;
+    let currentAvatarName = 'avatar';
+    let loadedBuffers = { textured: null, shape: null };
+
+    function buildDemoPlaceholder() {
+      clearGroup(avatarRoot);
+      const mat = new THREE.MeshStandardMaterial({ color: 0xb8a895, roughness: 0.45, metalness: 0.06 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x262932, roughness: 0.55, metalness: 0.1 });
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.92, 36), darkMat);
+      plinth.position.y = 0.46; plinth.castShadow = true; avatarRoot.add(plinth);
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.24, 16, 28), mat);
+      torso.position.y = 1.15; torso.scale.set(1.15, 1.0, 0.72); torso.castShadow = true; avatarRoot.add(torso);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 32, 32), mat);
+      head.position.y = 1.60; head.scale.set(0.88, 1.08, 0.95); head.castShadow = true; avatarRoot.add(head);
+      avatarHeight = 1.75;
+      customFocusPoint = null;
+    }
+
+    // Seam-safe welded smooth normals (keeps UV seams intact while removing flat triangle facets)
+    function computeSeamSafeSmoothNormals(geo) {
+      const pos = geo.attributes.position;
+      if (!pos) return;
+      const index = geo.index;
+      const triCount = index ? index.count / 3 : pos.count / 3;
+      const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+      const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+
+      const accum = new Map();
+      const keys = new Array(pos.count);
+      const scale = 1e4;
+      for (let i = 0; i < pos.count; i++) {
+        const key = `${Math.round(pos.getX(i) * scale)},${Math.round(pos.getY(i) * scale)},${Math.round(pos.getZ(i) * scale)}`;
+        keys[i] = key;
+        if (!accum.has(key)) accum.set(key, [0, 0, 0]);
+      }
+      for (let t = 0; t < triCount; t++) {
+        const i0 = index ? index.getX(t * 3) : t * 3;
+        const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+        vA.fromBufferAttribute(pos, i0);
+        vB.fromBufferAttribute(pos, i1);
+        vC.fromBufferAttribute(pos, i2);
+        cb.subVectors(vC, vB);
+        ab.subVectors(vA, vB);
+        cb.cross(ab);
+        for (const idx of [i0, i1, i2]) {
+          const b = accum.get(keys[idx]);
+          b[0] += cb.x; b[1] += cb.y; b[2] += cb.z;
+        }
+      }
+      const normals = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const b = accum.get(keys[i]);
+        const len = Math.hypot(b[0], b[1], b[2]) || 1;
+        normals[i * 3] = b[0] / len;
+        normals[i * 3 + 1] = b[1] / len;
+        normals[i * 3 + 2] = b[2] / len;
+      }
+      geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    }
+
+    const gltfLoader = new GLTFLoader();
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    async function loadGlbArrayBuffer(buffer) {
+      return new Promise((resolve, reject) => {
+        gltfLoader.parse(buffer, '', (gltf) => {
+          clearGroup(avatarRoot);
+          const model = gltf.scene;
+
+          const box = new THREE.Box3().setFromObject(model);
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          model.scale.setScalar(1.75 / Math.max(size.y, 0.001));
+
+          const box2 = new THREE.Box3().setFromObject(model);
+          const center2 = new THREE.Vector3();
+          box2.getCenter(center2);
+          model.position.x -= center2.x;
+          model.position.z -= center2.z;
+          model.position.y -= box2.min.y;
+
+          let triangles = 0;
+          model.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              const geo = obj.geometry;
+              computeSeamSafeSmoothNormals(geo);
+              if (obj.material) {
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                mats.forEach((m) => {
+                  m.flatShading = false;
+                  if (m.roughness !== undefined && m.roughness < 0.35) m.roughness = 0.72;
+                  m.needsUpdate = true;
+                });
+              }
+              if (geo.index) triangles += geo.index.count / 3;
+              else if (geo.attributes.position) triangles += geo.attributes.position.count / 3;
+            }
+          });
+
+          avatarRoot.add(model);
+          avatarHeight = 1.75;
+          customFocusPoint = null;
+          document.getElementById('metaTris').textContent = Math.round(triangles).toLocaleString('fr-FR');
+          requestRender(true);
+          resolve(triangles);
+        }, reject);
+      });
+    }
+
+    // --- Camera Shots & Real 70mm f/2.8 Optics ---
+    function setFocalLength(mm) {
+      camera.fov = 2 * Math.atan(24 / (2 * mm)) * (180 / Math.PI);
+      camera.updateProjectionMatrix();
+    }
+
+    function applyShot(shot) {
+      const h = avatarHeight;
+      if (shot === 'portrait') {
+        focalSlider.value = '70';
+        fstopSlider.value = '2.8';
+        camera.position.set(0.22, h * 0.85, 2.20);
+        controls.target.set(0, h * 0.82, 0);
+      } else if (shot === 'threequarter') {
+        focalSlider.value = '70';
+        fstopSlider.value = '2.8';
+        camera.position.set(0.95, h * 0.76, 3.15);
+        controls.target.set(0, h * 0.70, 0);
+      } else if (shot === 'full') {
+        focalSlider.value = '50';
+        fstopSlider.value = '3.2';
+        camera.position.set(0.32, h * 0.56, 3.85);
+        controls.target.set(0, h * 0.52, 0);
+      }
+      customFocusPoint = null;
+      focusOffsetSlider.value = '0';
+      controls.update();
+      updateOptics();
+
+      document.querySelectorAll('[data-shot]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.shot === shot);
+      });
+    }
+
+    function updateOptics() {
+      const focalMm = Number(focalSlider.value);
+      const fStop = Number(fstopSlider.value);
+      const offsetM = Number(focusOffsetSlider.value);
+      const exposure = Number(exposureSlider.value);
+
+      setFocalLength(focalMm);
+      renderer.toneMappingExposure = exposure;
+
+      const focusTarget = customFocusPoint || controls.target;
+      const dist = Math.max(0.35, camera.position.distanceTo(focusTarget) + offsetM);
+      const dofFactor = (focalMm / 70) * (2.8 / fStop);
+
+      if (dofToggle.checked) {
+        // Gentle optical bokeh on exterior landscape seen through the panoramic window
+        scene.backgroundBlurriness = THREE.MathUtils.clamp(0.032 * dofFactor, 0.008, 0.075);
+        // Real progressive z-buffer DoF across the luxury interior (subject sharp, console/window/terrace softly blurred)
+        bokehPass.enabled = true;
+        bokehPass.uniforms['focus'].value = dist;
+        bokehPass.uniforms['aperture'].value = THREE.MathUtils.clamp(0.0017 * dofFactor, 0.0003, 0.0046);
+        bokehPass.uniforms['maxblur'].value = THREE.MathUtils.clamp(0.010 * dofFactor, 0.002, 0.018);
+      } else {
+        scene.backgroundBlurriness = 0.0;
+        bokehPass.enabled = false;
+      }
+
+      document.getElementById('focalVal').textContent = `${focalMm} mm`;
+      document.getElementById('fstopVal').textContent = `f/${fStop.toFixed(1)}`;
+      document.getElementById('focusOffsetVal').textContent = `${offsetM >= 0 ? '+' : ''}${offsetM.toFixed(2)} m`;
+      document.getElementById('exposureVal').textContent = exposure.toFixed(2);
+      lensReadout.textContent = `${focalMm}mm · f/${fStop.toFixed(1)}`;
+      focusDistLabel.textContent = `${customFocusPoint ? 'MF' : 'AF'} ${dist.toFixed(2)} m`;
+      requestRender();
+    }
+
+    // --- Click-to-focus raycasting ---
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    function tryPickFocus(ev) {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(avatarRoot.children, true);
+      if (hits.length > 0) {
+        customFocusPoint = hits[0].point.clone();
+        focusOffsetSlider.value = '0';
+        updateOptics();
+        focusRing.style.left = `${ev.clientX - rect.left}px`;
+        focusRing.style.top = `${ev.clientY - rect.top}px`;
+        focusRing.classList.add('ping');
+        setTimeout(() => focusRing.classList.remove('ping'), 650);
+        showToast(`Focus verrouillé à ${camera.position.distanceTo(customFocusPoint).toFixed(2)} m`);
+      }
+      if (pickFocusMode) {
+        pickFocusMode = false;
+        canvas.classList.remove('focus-pick');
+        pickFocusBtn.classList.remove('active');
+      }
+    }
+
+    canvas.addEventListener('click', (ev) => {
+      if (pickFocusMode || ev.shiftKey) tryPickFocus(ev);
+    });
+
+    // --- Bundle (.zip) and .glb Loading ---
+    async function loadFileBytes(arrayBuffer, filename) {
+      const lower = filename.toLowerCase();
+      loadedBuffers = { textured: null, shape: null };
+      meshVariantRow.style.display = 'none';
+
+      if (lower.endsWith('.glb')) {
+        currentAvatarName = filename.replace(/\.glb$/i, '');
+        loadedBuffers.textured = arrayBuffer;
+        await loadGlbArrayBuffer(arrayBuffer);
+        avatarLabel.textContent = currentAvatarName;
+        statusDot.className = 'dot pass';
+        document.getElementById('metaStatus').textContent = 'GLB direct';
+        document.getElementById('metaPipeline').textContent = '—';
+        document.getElementById('metaSeed').textContent = '—';
+        document.getElementById('metaTime').textContent = '—';
+        refPreview.classList.remove('has-image');
+        applyShot('portrait');
+        return;
+      }
+
+      if (!lower.endsWith('.zip')) {
+        showToast('Format non supporté : utilise un .zip ou un .glb.');
+        return;
+      }
+
+      const entries = unzipSync(new Uint8Array(arrayBuffer));
+      const names = Object.keys(entries).filter((k) => !k.endsWith('/') && !k.includes('__MACOSX'));
+      const findBySuffix = (suffix) => names.find((n) => n.toLowerCase().endsWith(suffix));
+
+      const manifestName = names.find((n) => n.toLowerCase().endsWith('manifest.json'));
+      const manifest = manifestName ? JSON.parse(new TextDecoder().decode(entries[manifestName])) : {};
+
+      const texGlbName =
+        (manifest.final_glb && names.find((n) => n.endsWith(manifest.final_glb))) ||
+        findBySuffix('_hunyuan_textured.glb') ||
+        names.find((n) => n.toLowerCase().endsWith('.glb') && !n.toLowerCase().includes('shape'));
+
+      const shapeGlbName =
+        (manifest.shape_glb && names.find((n) => n.endsWith(manifest.shape_glb))) ||
+        findBySuffix('_hunyuan_shape.glb');
+
+      const sourceName =
+        (manifest.source_image && names.find((n) => n.endsWith(manifest.source_image))) ||
+        names.find((n) => /source\.(png|jpe?g|webp)$/i.test(n));
+
+      if (texGlbName) loadedBuffers.textured = entries[texGlbName].slice().buffer;
+      if (shapeGlbName) loadedBuffers.shape = entries[shapeGlbName].slice().buffer;
+
+      const primary = loadedBuffers.textured || loadedBuffers.shape;
+      if (!primary) {
+        statusDot.className = 'dot fail';
+        showToast('Aucun fichier .glb trouvé dans ce .zip.');
+        return;
+      }
+
+      await loadGlbArrayBuffer(primary);
+      currentAvatarName = manifest.avatar_name || filename.replace(/_hunyuan_delivery\.zip$/i, '').replace(/\.zip$/i, '');
+      avatarLabel.textContent = currentAvatarName;
+
+      const pass = manifest.texture_status === 'PASS' || (!manifest.texture_status && Boolean(loadedBuffers.textured));
+      statusDot.className = `dot ${pass ? 'pass' : 'fail'}`;
+      document.getElementById('metaStatus').textContent = manifest.texture_status || (loadedBuffers.textured ? 'PASS' : 'SHAPE ONLY');
+      document.getElementById('metaPipeline').textContent = manifest.pipeline || 'Hunyuan3D';
+      document.getElementById('metaSeed').textContent = manifest.seed ?? '—';
+      document.getElementById('metaTime').textContent = manifest.elapsed_seconds ? `${manifest.elapsed_seconds}s` : '—';
+
+      if (loadedBuffers.textured && loadedBuffers.shape) {
+        meshVariantRow.style.display = 'grid';
+        btnTextured.classList.add('active');
+        btnShape.classList.remove('active');
+      }
+
+      if (sourceName) {
+        const mime = sourceName.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+        refImg.src = URL.createObjectURL(new Blob([entries[sourceName]], { type: mime }));
+        refPreview.classList.add('has-image');
+      } else {
+        refPreview.classList.remove('has-image');
+      }
+
+      applyShot('portrait');
+    }
+
+    function exportPortraitPng() {
+      composer.render();
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const a = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        a.href = url;
+        const focal = focalSlider.value;
+        const fstop = Number(fstopSlider.value).toFixed(1).replace('.', '_');
+        a.download = `${currentAvatarName}_${currentBackdrop}_${focal}mm_f${fstop}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`Portrait exporté : ${a.download}`);
+      }, 'image/png');
+    }
+
+    // --- Event bindings ---
+    document.getElementById('loadBtn').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        await loadFileBytes(await f.arrayBuffer(), f.name);
+        if (typeof drawerEl.hidePopover === 'function') drawerEl.hidePopover();
+      } catch (err) {
+        showToast(`Erreur : ${err.message}`);
+      }
+      fileInput.value = '';
+    });
+
+    btnTextured.addEventListener('click', async () => {
+      if (!loadedBuffers.textured) return;
+      await loadGlbArrayBuffer(loadedBuffers.textured);
+      btnTextured.classList.add('active');
+      btnShape.classList.remove('active');
+    });
+    btnShape.addEventListener('click', async () => {
+      if (!loadedBuffers.shape) return;
+      await loadGlbArrayBuffer(loadedBuffers.shape);
+      btnShape.classList.add('active');
+      btnTextured.classList.remove('active');
+    });
+
+    document.querySelectorAll('[data-backdrop]').forEach((btn) => {
+      btn.addEventListener('click', () => setBackdrop(btn.dataset.backdrop));
+    });
+    document.querySelectorAll('[data-shot]').forEach((btn) => {
+      btn.addEventListener('click', () => applyShot(btn.dataset.shot));
+    });
+
+    [dofToggle, focalSlider, fstopSlider, focusOffsetSlider, exposureSlider].forEach((el) => {
+      el.addEventListener('input', updateOptics);
+      el.addEventListener('change', updateOptics);
+    });
+
+    pickFocusBtn.addEventListener('click', () => {
+      pickFocusMode = !pickFocusMode;
+      canvas.classList.toggle('focus-pick', pickFocusMode);
+      pickFocusBtn.classList.toggle('active', pickFocusMode);
+      if (pickFocusMode) {
+        if (typeof drawerEl.hidePopover === 'function') drawerEl.hidePopover();
+        showToast('Clique sur la zone du sujet à rendre nette.');
+      }
+    });
+
+    resetFocusBtn.addEventListener('click', () => {
+      customFocusPoint = null;
+      focusOffsetSlider.value = '0';
+      updateOptics();
+      showToast('Auto-focus réinitialisé.');
+    });
+
+    exportBtn.addEventListener('click', exportPortraitPng);
+
+    let dragCounter = 0;
+    window.addEventListener('dragenter', (e) => { e.preventDefault(); dragCounter++; dropOverlay.classList.add('active'); });
+    window.addEventListener('dragleave', () => { dragCounter = Math.max(0, dragCounter - 1); if (dragCounter === 0) dropOverlay.classList.remove('active'); });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropOverlay.classList.remove('active');
+      const f = e.dataTransfer?.files?.[0];
+      if (!f) return;
+      try { await loadFileBytes(await f.arrayBuffer(), f.name); }
+      catch (err) { showToast(`Erreur : ${err.message}`); }
+    });
+
+    function resize() {
+      const w = stageWrap.clientWidth;
+      const h = stageWrap.clientHeight;
+      camera.aspect = w / Math.max(1, h);
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      composer.setSize(w, h);
+      bokehPass.uniforms['aspect'].value = camera.aspect;
+      requestRender();
+    }
+    window.addEventListener('resize', resize);
+
+    // --- 25 FPS max + Render-on-Demand loop (0% CPU/GPU when idle, <=25 FPS when orbiting) ---
+    const MIN_FRAME_MS = 1000 / 25;
+    let rafId = null;
+    let lastRenderTime = 0;
+    let isInteracting = false;
+    let settleFrames = 0;
+
+    function requestRender(updateShadows = false) {
+      if (updateShadows) renderer.shadowMap.needsUpdate = true;
+      settleFrames = Math.max(settleFrames, 14);
+      if (rafId === null) {
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    }
+
+    function renderFrame(now) {
+      rafId = null;
+      if (now - lastRenderTime < MIN_FRAME_MS) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+      lastRenderTime = now;
+
+      const moved = controls.update();
+      if (dofToggle.checked) {
+        const target = customFocusPoint || controls.target;
+        const dist = Math.max(0.35, camera.position.distanceTo(target) + Number(focusOffsetSlider.value));
+        bokehPass.uniforms['focus'].value = dist;
+        focusDistLabel.textContent = `${customFocusPoint ? 'MF' : 'AF'} ${dist.toFixed(2)} m`;
+      }
+      composer.render();
+      if (isInteracting || moved || --settleFrames > 0) {
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    }
+
+    controls.addEventListener('start', () => { isInteracting = true; requestRender(); });
+    controls.addEventListener('change', () => requestRender());
+    controls.addEventListener('end', () => { isInteracting = false; requestRender(); });
+
+    // Initialize studio with New-Build Luxury Penthouse
+    buildDemoPlaceholder();
+    resize();
+    applyShot('portrait');
+    setBackdrop('penthouse');
+    requestRender(true);
+
+    const params = new URLSearchParams(window.location.search);
+    const preloadUrl = params.get('preload');
+    const preloadName = params.get('name') || 'bundle.zip';
+    if (preloadUrl) {
+      fetch(preloadUrl)
+        .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
+        .then((buf) => loadFileBytes(buf, preloadName))
+        .catch((err) => showToast(`Préchargement échoué : ${err.message}`));
+    }
+  </script>
+</body>
+</html>

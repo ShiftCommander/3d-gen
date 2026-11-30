@@ -1,151 +1,160 @@
 #!/usr/bin/env python3
+"""Inspect a Hunyuan3D delivery bundle (.zip or folder) and optionally open it in the local 3D Studio."""
 from __future__ import annotations
 
 import argparse
+import functools
+import http.server
 import json
 import shutil
+import socketserver
 import tempfile
+import webbrowser
 from pathlib import Path
 
 
 def read_json(path: Path) -> dict:
-    with path.open("r", encoding="utf-8") as f:
-        return json.load(f)
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def find_first(paths: list[Path]) -> Path | None:
     for p in paths:
-        if p.exists():
+        if p and p.exists():
             return p
     return None
 
 
 def summarize_bundle(bundle_root: Path) -> dict:
-    manifest = find_first([bundle_root / "manifest.json", bundle_root / "qa" / "manifest.json"])
-    acceptance = find_first(
-        [bundle_root / "qa" / "acceptance_report.json", bundle_root / "acceptance_report.json"]
-    )
-    qa_summary = find_first([bundle_root / "qa" / "qa_summary.json", bundle_root / "qa_summary.json"])
+    manifest_path = find_first([bundle_root / "manifest.json"])
+    manifest = read_json(manifest_path) if manifest_path else {}
 
-    final_glb = find_first(
-        [
-            bundle_root / "model" / "avatar-man-1_final.glb",
-            bundle_root / "avatar-man-1_final.glb",
-            *sorted(bundle_root.glob("*_hunyuan_textured.glb")),
-        ]
-    )
-    raw_glb = find_first(
-        [
-            bundle_root / "model" / "avatar-man-1_final_raw.glb",
-            bundle_root / "avatar-man-1_final_raw.glb",
-            *sorted(bundle_root.glob("*_hunyuan_shape.glb")),
-        ]
-    )
-    if not final_glb and not raw_glb:
+    def from_manifest(key: str, glob_pat: str) -> Path | None:
+        val = manifest.get(key)
+        cands = []
+        if val:
+            cands.append(bundle_root / Path(val).name)
+        cands.extend(sorted(bundle_root.glob(glob_pat)))
+        return find_first(cands)
+
+    final_glb = from_manifest("final_glb", "*_hunyuan_textured.glb")
+    shape_glb = from_manifest("shape_glb", "*_hunyuan_shape.glb")
+    if not final_glb and not shape_glb:
         final_glb = find_first(sorted(bundle_root.glob("*.glb")))
-    turntable = find_first(
-        [
-            bundle_root / "preview" / "avatar-man-1_turntable_raw.mp4",
-            bundle_root / "avatar-man-1_turntable_raw.mp4",
-        ]
-    )
-    base = find_first([bundle_root / "textures" / "baseColor.png", bundle_root / "baseColor.png"])
-    normal = find_first([bundle_root / "textures" / "normal.png", bundle_root / "normal.png"])
-    rough = find_first([bundle_root / "textures" / "roughness.png", bundle_root / "roughness.png"])
-    board = find_first([bundle_root / "qa" / "comparison_board.png", bundle_root / "comparison_board.png"])
+    source_img = from_manifest("source_image", "source.*")
 
-    out = {
-        "bundle_root": str(bundle_root),
+    notes: list[str] = []
+    if not manifest_path:
+        notes.append("manifest.json missing")
+    if not source_img:
+        notes.append("source.png missing (reference comparison unavailable)")
+
+    texture_status = manifest.get("texture_status")
+    if not final_glb and not shape_glb:
+        status = "FAIL"
+        notes.append("No GLB model found")
+    elif texture_status == "PASS" and final_glb and final_glb != shape_glb:
+        status = "PASS"
+    elif texture_status:
+        status = "FAIL"
+        notes.append(f"Texture status is {texture_status}: {manifest.get('texture_error')}")
+    else:
+        status = "UNKNOWN"
+
+    return {
+        "status": status,
+        "avatar_name": manifest.get("avatar_name") or bundle_root.name,
+        "pipeline": manifest.get("pipeline"),
+        "runtime": manifest.get("runtime"),
+        "seed": manifest.get("seed"),
+        "texture_status": texture_status,
+        "texture_error": manifest.get("texture_error"),
+        "shape_faces": manifest.get("shape_faces"),
+        "final_faces": manifest.get("final_faces"),
+        "elapsed_seconds": manifest.get("elapsed_seconds"),
         "files": {
-            "manifest": str(manifest) if manifest else None,
-            "acceptance_report": str(acceptance) if acceptance else None,
-            "qa_summary": str(qa_summary) if qa_summary else None,
-            "final_glb": str(final_glb) if final_glb else None,
-            "raw_glb": str(raw_glb) if raw_glb else None,
-            "turntable": str(turntable) if turntable else None,
-            "textures": {
-                "baseColor": str(base) if base else None,
-                "normal": str(normal) if normal else None,
-                "roughness": str(rough) if rough else None,
-            },
-            "qa_board": str(board) if board else None,
+            "manifest": manifest_path.name if manifest_path else None,
+            "source_image": source_img.name if source_img else None,
+            "final_glb": final_glb.name if final_glb else None,
+            "final_mb": round(final_glb.stat().st_size / 1e6, 2) if final_glb else None,
+            "shape_glb": shape_glb.name if shape_glb else None,
+            "shape_mb": round(shape_glb.stat().st_size / 1e6, 2) if shape_glb else None,
         },
-        "status": "UNKNOWN",
-        "notes": [],
+        "notes": notes,
     }
 
-    if manifest:
-        data = read_json(manifest)
-        out["selected_seed"] = data.get("selected_seed")
-        out["selected_score_combined"] = data.get("selected_score_combined")
-        out["texture_status"] = data.get("texture_status")
-    else:
-        out["notes"].append("manifest.json missing")
 
-    if acceptance:
-        a = read_json(acceptance)
-        out["acceptance_status"] = a.get("status")
-        out["acceptance_failures"] = a.get("failures", [])
-        if a.get("status") == "PASS":
-            out["status"] = "PASS"
-        else:
-            out["status"] = "FAIL"
-    elif manifest and out.get("texture_status"):
-        out["status"] = "PASS" if out["texture_status"] == "PASS" else "FAIL"
-        out["notes"].append("acceptance_report.json missing; status derived from manifest texture_status")
-    else:
-        out["notes"].append("acceptance_report.json missing")
+def serve_studio(viewer_dir: Path, bundle_file: Path | None, port: int, open_browser: bool = True) -> None:
+    class StudioHandler(http.server.SimpleHTTPRequestHandler):
+        def translate_path(self, path: str) -> str:
+            clean = path.split("?", 1)[0].split("#", 1)[0]
+            if bundle_file and clean == "/bundle.zip":
+                return str(bundle_file)
+            if bundle_file and clean == "/bundle.glb":
+                return str(bundle_file)
+            return super().translate_path(path)
 
-    if qa_summary:
-        q = read_json(qa_summary)
-        out["best_view_score"] = q.get("best_view", {}).get("score")
-    else:
-        out["notes"].append("qa_summary.json missing")
+        def log_message(self, fmt: str, *args) -> None:
+            pass
 
-    if not final_glb and not raw_glb:
-        out["status"] = "FAIL"
-        out["notes"].append("No GLB model found")
-    if not turntable:
-        out["notes"].append("Turntable preview missing")
-    if not board:
-        out["notes"].append("QA board missing")
-
-    if final_glb and not (base and normal and rough):
-        out["notes"].append("Final GLB exists but one or more textures are missing")
-
-    return out
+    handler = functools.partial(StudioHandler, directory=str(viewer_dir))
+    socketserver.TCPServer.allow_reuse_address = True
+    with socketserver.TCPServer(("127.0.0.1", port), handler) as httpd:
+        actual_port = httpd.server_address[1]
+        query = ""
+        if bundle_file:
+            ext = bundle_file.suffix.lower()
+            query = f"?preload=/bundle{ext}&name={bundle_file.name}"
+        url = f"http://127.0.0.1:{actual_port}/{query}"
+        print(f"\n3D Avatar Studio -> {url}", flush=True)
+        print("Ctrl+C pour arrêter le serveur.", flush=True)
+        if open_browser:
+            webbrowser.open(url)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("\nServeur arrêté.")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Review an avatar delivery bundle (.zip or folder).")
-    parser.add_argument("--bundle", required=True, help="Path to avatar-man-1_delivery.zip or extracted folder")
-    parser.add_argument("--out-json", default="", help="Optional output report path")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Review a Hunyuan3D delivery bundle (.zip or folder).")
+    parser.add_argument("--bundle", help="Path to *_hunyuan_delivery.zip, .glb, or extracted folder")
+    parser.add_argument("--out-json", default="", help="Optional path to write JSON summary")
+    parser.add_argument("--open", action="store_true", help="Open the local 3D Avatar Studio in your browser")
+    parser.add_argument("--no-browser", action="store_true", help="Serve Studio without auto-opening browser")
+    parser.add_argument("--port", type=int, default=8765, help="Local HTTP port for --open (default: 8765)")
     args = parser.parse_args()
 
-    bundle = Path(args.bundle).resolve()
-    if not bundle.exists():
-        raise FileNotFoundError(f"Bundle path not found: {bundle}")
+    repo_root = Path(__file__).resolve().parents[1]
+    viewer_dir = repo_root / "viewer"
+
+    bundle_path = Path(args.bundle).resolve() if args.bundle else None
+    if bundle_path and not bundle_path.exists():
+        raise FileNotFoundError(f"Bundle not found: {bundle_path}")
 
     cleanup_dir = None
-    bundle_root = bundle
-    if bundle.is_file() and bundle.suffix.lower() == ".zip":
-        cleanup_dir = Path(tempfile.mkdtemp(prefix="avatar_bundle_"))
-        shutil.unpack_archive(str(bundle), str(cleanup_dir))
-        entries = [p for p in cleanup_dir.iterdir()]
-        if len(entries) == 1 and entries[0].is_dir():
-            bundle_root = entries[0]
-        else:
-            bundle_root = cleanup_dir
+    try:
+        if bundle_path and bundle_path.suffix.lower() != ".glb":
+            bundle_root = bundle_path
+            if bundle_path.is_file() and bundle_path.suffix.lower() == ".zip":
+                cleanup_dir = Path(tempfile.mkdtemp(prefix="avatar_bundle_"))
+                shutil.unpack_archive(str(bundle_path), str(cleanup_dir))
+                entries = list(cleanup_dir.iterdir())
+                bundle_root = entries[0] if len(entries) == 1 and entries[0].is_dir() else cleanup_dir
 
-    report = summarize_bundle(bundle_root)
-    text = json.dumps(report, indent=2)
-    print(text)
+            report = summarize_bundle(bundle_root)
+            text = json.dumps(report, indent=2)
+            print(text)
+            if args.out_json:
+                Path(args.out_json).write_text(text + "\n", encoding="utf-8")
 
-    if args.out_json:
-        Path(args.out_json).write_text(text + "\n", encoding="utf-8")
-
-    if cleanup_dir:
-        shutil.rmtree(cleanup_dir, ignore_errors=True)
+        if args.open:
+            if not (viewer_dir / "index.html").exists():
+                raise FileNotFoundError(f"Viewer not found at {viewer_dir / 'index.html'}")
+            preload = bundle_path if (bundle_path and bundle_path.is_file()) else None
+            serve_studio(viewer_dir, preload, args.port, open_browser=not args.no_browser)
+    finally:
+        if cleanup_dir:
+            shutil.rmtree(cleanup_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
