@@ -1,30 +1,35 @@
 # Avatar 3D Factory
 
-Pipeline **photo → avatar 3D texturé** (`Hunyuan3D`), studio de rendu portrait local **70 mm f/2.8** avec décors HDRI, et fiches d'identité vidéo **HeyGen**.
+Pipeline **photo → avatar 3D** (`LHM++` spécialisé humain en 3D Gaussian Splatting `.ply`, ou `Hunyuan3D` en maillage `.glb`), studio de rendu portrait local **70 mm f/2.8** avec décors HDRI, et fiches d'identité vidéo **HeyGen**.
 
 ---
 
 ## 1. Architecture & choix techniques
 
-- **Moteur 3D** : `Hunyuan3D-2.1` (3,3B, 1 vue) ou `Hunyuan3D-2mv` (multi-vues `front` / `left` / `back`) + `Hunyuan3D-Paint` 360° + re-projection directe HD (`scripts/reproject_hd_texture.py`) sur GPU NVIDIA cloud gratuit.
-- **Pourquoi pas en local sur Mac Apple Silicon ?** `Hunyuan3D-Paint` compile une extension C++/CUDA (`custom_rasterizer` via `nvcc`) et la passe complète dépasse 16 Go de mémoire unifiée. Le Mac gère uniquement la validation, le Studio 3D local et le post-traitement Blender.
-- **Montée en qualité** : `Hunyuan3D-2.1` (PBR complet, dernière version open-source) sur GPU NVIDIA ≥ 24 Go VRAM (ou Kaggle T4 x2 / GPU serverless type Modal, fal.ai, Replicate).
+- **Moteur spécialisé humain (recommandé pour visages/portraits)** : `LHM++` (`aigc3d/LHM-plusplus`, `LHMPP-700M-PixelShuffle`, 160 000 Gaussiennes 3D `.ply`, 1 vue ou 3 vues `front` / `left` / `back`, pose SMPL-X debout naturelle) — rendu natif dans le Studio 3D local via `@sparkjsdev/spark`.
+- **Moteur maillage généraliste (`.glb`)** : `Hunyuan3D-2.1` (3,3B, 1 vue) ou `Hunyuan3D-2mv` (multi-vues `front` / `left` / `back`) + `Hunyuan3D-Paint` 360° + re-projection directe HD (`scripts/reproject_hd_texture.py`) sur GPU NVIDIA cloud gratuit.
+- **Pourquoi pas en local sur Mac Apple Silicon ?** Les extensions CUDA (`pointops_cuda`, `diff_gaussian_rasterization`, `simple_knn`, `custom_rasterizer`) requièrent un GPU NVIDIA (`nvcc`). Le Mac gère la validation, le Studio 3D local et le post-traitement Blender optionnel.
 
 ---
 
 ## 2. Génération 3D sur GPU gratuit (Kaggle)
 
-Un unique notebook idempotent est fourni ([notebooks/kaggle_hunyuan3d_avatar.ipynb](notebooks/kaggle_hunyuan3d_avatar.ipynb)) : téléchargement automatique depuis `assets/`, modes `multiview` (`Hunyuan3D-2mv` : `front` + `left` + `back`) ou `single` (`Hunyuan3D-2.1` 3,3B), réduction à 100 000 faces, `Hunyuan3D-Paint` 360°, re-projection HD multi-vues 2K anti-coutures, et empaquetage `.zip`.
+Deux notebooks idempotents distincts (1 par moteur) sont fournis dans `notebooks/` :
 
-- **Réglages Kaggle** : `Accelerator: GPU T4 x2` (29 Go RAM + 2×15 Go VRAM), `Internet: ON`, choisir `MODE` & `AVATAR_NAME` en cellule 2, **Run All**.
+| Moteur | Notebook | Format de sortie | Usage |
+|---|---|---|---|
+| **LHM++ (humain 3DGS)** | [notebooks/kaggle_lhm_human_avatar.ipynb](notebooks/kaggle_lhm_human_avatar.ipynb) | `.ply` (3D Gaussian Splatting, 1 vue + 3 vues) | Avatars humains fidèles (visage, cheveux, posture SMPL-X) — patch SDPA T4 intégré |
+| **Hunyuan3D (maillage GLB)** | [notebooks/kaggle_hunyuan3d_avatar.ipynb](notebooks/kaggle_hunyuan3d_avatar.ipynb) | `.glb` (maillage texturé 100k faces) | Objets ou avatars nécessitant un maillage triangulé `.glb` |
 
-### Contrat du bundle de livraison (`schema_version: "2.0"`)
+- **Réglages Kaggle** : `Accelerator: GPU T4 x2` (29 Go RAM + 2×15 Go VRAM), `Internet: ON`, choisir `AVATAR_NAME` en cellule 2, **Run All**, puis **couper la session GPU (`Power Off`)** dès le `.zip` téléchargé.
 
-Chaque exécution produit `<avatar>_hunyuan_delivery.zip` contenant :
-- `manifest.json` (`pipeline`, `runtime`, `avatar_name`, `seed`, `texture_status`, faces, durée)
+### Contrat du bundle de livraison (`schema_version: 2`)
+
+Chaque exécution produit `<avatar>_lhm_delivery.zip` (ou `<avatar>_hunyuan_delivery.zip`) contenant :
+- `manifest.json` (`engine`/`pipeline`, format, variantes, durées)
 - `source.png` (photo de référence exacte)
-- `<avatar>_hunyuan_shape.glb` (maillage brut nettoyé)
-- `<avatar>_hunyuan_textured.glb` (GLB texturé si `texture_status == "PASS"`)
+- **LHM++** : `<avatar>_lhm_single.ply`, `<avatar>_lhm_multiview.ply` + planche `qa_lhm_compare.png`
+- **Hunyuan3D** : `<avatar>_hunyuan_shape.glb` + `<avatar>_hunyuan_textured.glb`
 
 ---
 
@@ -33,21 +38,21 @@ Chaque exécution produit `<avatar>_hunyuan_delivery.zip` contenant :
 ### Visualiser et exporter un portrait (70 mm f/2.8, décors HDRI)
 
 ```bash
-# Ouvrir directement un bundle .zip dans le Studio 3D local
-python3 scripts/review_avatar_delivery.py --bundle "outputs/laurent_hunyuan_delivery.zip" --open
+# Ouvrir directement un bundle .zip (LHM++ .ply ou Hunyuan3D .glb) dans le Studio 3D local
+python3 scripts/review_avatar_delivery.py --bundle "outputs/laurent_lhm_delivery.zip" --open
 
-# Ou ouvrir le Studio vide pour glisser-déposer un .zip / .glb
+# Ou ouvrir le Studio vide pour glisser-déposer un .zip / .glb / .ply
 python3 scripts/review_avatar_delivery.py --open
 ```
 
-- Vue visiteur plein écran par défaut (intérieurs neufs **Penthouse / Travertin / Attique** avec baie vitrée sur paysage HDRI, cadrages **Portrait / 3/4 / En pied**, 25 FPS max + rendu à la demande, export PNG direct de la vue courante).
-- Panneau discret **Infos & Studio** (fermé par défaut) pour la photo 2D originale, les réglages optiques (focale, ouverture, rotation décor, mise au point / *Pointer le focus*), le toggle **Texturé / Shape brut** et les détails techniques.
+- Vue visiteur plein écran par défaut (intérieurs neufs **Penthouse / Travertin / Attique** avec baie vitrée sur paysage HDRI, cadrages **Portrait / 3/4 / En pied**, 25 FPS max + rendu à la demande `0 %` au repos, export PNG direct de la vue courante).
+- Panneau discret **Infos & Studio** (fermé par défaut) pour la photo 2D originale, les réglages optiques (focale, ouverture, mise au point / *Pointer le focus*), le sélecteur de variante (**3 vues / 1 vue** pour LHM++, **Texturé / Shape brut** pour Hunyuan3D) et les détails techniques.
 
 ### Validation CLI & nettoyage Blender optionnel
 
 ```bash
-# Validation stricte d'un bundle .zip ou dossier
-python3 scripts/validate_avatar_outputs.py --bundle "outputs/laurent_hunyuan_delivery.zip"
+# Validation stricte d'un bundle .zip (LHM++ 3DGS ou Hunyuan3D GLB) ou dossier
+python3 scripts/validate_avatar_outputs.py --bundle "outputs/laurent_lhm_delivery.zip"
 
 # Optionnel : bake PBR double-UV + compression Draco web-ready (requiert Blender dans PATH)
 blender -b -P scripts/blender_cleanup_bake.py -- \

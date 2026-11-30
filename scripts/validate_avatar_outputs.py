@@ -33,6 +33,37 @@ def validate_root(root: Path) -> dict:
     must_exist(manifest_path, "manifest.json")
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
 
+    if data.get("format") == "3dgs_ply":
+        final_ply = resolve_entry(root, data.get("final_ply"), "*.ply")
+        source_img = resolve_entry(root, data.get("source_image"), "source.*")
+        qa_img = resolve_entry(root, data.get("qa_image"), "qa_*.png")
+        if final_ply is None:
+            raise FileNotFoundError("Missing primary 3DGS PLY file")
+        must_exist(final_ply, "primary 3DGS PLY")
+        variants_info = {}
+        for name, info in (data.get("variants") or {}).items():
+            v_file = resolve_entry(root, info.get("file"), f"*_{name}.ply")
+            if v_file is None:
+                raise FileNotFoundError(f"Missing variant PLY for '{name}'")
+            must_exist(v_file, f"variant '{name}' PLY")
+            variants_info[name] = {
+                "file": v_file.name,
+                "size_mb": round(v_file.stat().st_size / 1e6, 2),
+                "gaussian_count": info.get("gaussian_count"),
+            }
+        return {
+            "status": "PASS",
+            "format": "3dgs_ply",
+            "avatar_name": data.get("avatar") or data.get("avatar_name") or root.name,
+            "engine": data.get("engine"),
+            "model_name": data.get("model_name"),
+            "source_image": source_img.name if source_img else None,
+            "qa_image": qa_img.name if qa_img else None,
+            "final_ply": final_ply.name,
+            "final_mb": round(final_ply.stat().st_size / 1e6, 2),
+            "variants": variants_info,
+        }
+
     for key in ("pipeline", "texture_status"):
         if key not in data:
             raise RuntimeError(f"Missing '{key}' in manifest.json")

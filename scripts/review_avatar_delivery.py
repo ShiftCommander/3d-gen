@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect a Hunyuan3D delivery bundle (.zip or folder) and optionally open it in the local 3D Studio."""
+"""Inspect an avatar delivery bundle (.zip, .glb, .ply, or folder) and optionally open it in the local 3D Studio."""
 from __future__ import annotations
 
 import argparse
@@ -35,6 +35,37 @@ def summarize_bundle(bundle_root: Path) -> dict:
             cands.append(bundle_root / Path(val).name)
         cands.extend(sorted(bundle_root.glob(glob_pat)))
         return find_first(cands)
+
+    is_ply_bundle = manifest.get("format") == "3dgs_ply" or bool(list(bundle_root.glob("*.ply")))
+    if is_ply_bundle:
+        final_ply = from_manifest("final_ply", "*.ply")
+        source_img = from_manifest("source_image", "source.*")
+        qa_img = from_manifest("qa_image", "qa_*.png")
+        notes: list[str] = []
+        if not manifest_path:
+            notes.append("manifest.json missing")
+        if not source_img:
+            notes.append("source.png missing (reference comparison unavailable)")
+        status = "PASS" if final_ply else "FAIL"
+        if not final_ply:
+            notes.append("No PLY Gaussian Splat model found")
+        return {
+            "status": status,
+            "avatar_name": manifest.get("avatar") or manifest.get("avatar_name") or bundle_root.name,
+            "pipeline": manifest.get("model_name") or manifest.get("engine") or "LHM++",
+            "format": "3dgs_ply",
+            "pose_mode": manifest.get("pose_mode"),
+            "primary_variant": manifest.get("primary_variant"),
+            "variants": manifest.get("variants"),
+            "files": {
+                "manifest": manifest_path.name if manifest_path else None,
+                "source_image": source_img.name if source_img else None,
+                "qa_image": qa_img.name if qa_img else None,
+                "final_ply": final_ply.name if final_ply else None,
+                "final_mb": round(final_ply.stat().st_size / 1e6, 2) if final_ply else None,
+            },
+            "notes": notes,
+        }
 
     final_glb = from_manifest("final_glb", "*_hunyuan_textured.glb")
     shape_glb = from_manifest("shape_glb", "*_hunyuan_shape.glb")
@@ -87,9 +118,7 @@ def serve_studio(viewer_dir: Path, bundle_file: Path | None, port: int, open_bro
     class StudioHandler(http.server.SimpleHTTPRequestHandler):
         def translate_path(self, path: str) -> str:
             clean = path.split("?", 1)[0].split("#", 1)[0]
-            if bundle_file and clean == "/bundle.zip":
-                return str(bundle_file)
-            if bundle_file and clean == "/bundle.glb":
+            if bundle_file and clean in ("/bundle.zip", "/bundle.glb", "/bundle.ply"):
                 return str(bundle_file)
             return super().translate_path(path)
 
@@ -116,8 +145,8 @@ def serve_studio(viewer_dir: Path, bundle_file: Path | None, port: int, open_bro
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Review a Hunyuan3D delivery bundle (.zip or folder).")
-    parser.add_argument("--bundle", help="Path to *_hunyuan_delivery.zip, .glb, or extracted folder")
+    parser = argparse.ArgumentParser(description="Review an avatar delivery bundle (.zip, .glb, .ply, or folder).")
+    parser.add_argument("--bundle", help="Path to *_delivery.zip, .glb, .ply, or extracted folder")
     parser.add_argument("--out-json", default="", help="Optional path to write JSON summary")
     parser.add_argument("--open", action="store_true", help="Open the local 3D Avatar Studio in your browser")
     parser.add_argument("--no-browser", action="store_true", help="Serve Studio without auto-opening browser")
@@ -133,7 +162,7 @@ def main() -> None:
 
     cleanup_dir = None
     try:
-        if bundle_path and bundle_path.suffix.lower() != ".glb":
+        if bundle_path and bundle_path.suffix.lower() not in (".glb", ".ply"):
             bundle_root = bundle_path
             if bundle_path.is_file() and bundle_path.suffix.lower() == ".zip":
                 cleanup_dir = Path(tempfile.mkdtemp(prefix="avatar_bundle_"))

@@ -422,9 +422,9 @@
       <div class="divider"></div>
 
       <section class="section">
-        <h3 class="section-title">Bundle (.zip / .glb)</h3>
-        <input type="file" id="fileInput" class="file-input-hidden" accept=".zip,.glb">
-        <button type="button" class="subtle-outline" id="loadBtn">Charger un autre .zip ou .glb</button>
+        <h3 class="section-title">Bundle (.zip / .glb / .ply)</h3>
+        <input type="file" id="fileInput" class="file-input-hidden" accept=".zip,.glb,.ply">
+        <button type="button" class="subtle-outline" id="loadBtn">Charger un autre .zip, .glb ou .ply</button>
         <div class="btn-row" id="meshVariantRow" style="display:none;">
           <button type="button" class="subtle-outline active" id="btnTextured">Texturé</button>
           <button type="button" class="subtle-outline" id="btnShape">Shape brut</button>
@@ -442,8 +442,8 @@
         <div class="meta-grid">
           <span class="meta-k">Statut</span><span class="meta-v"><span class="dot" id="statusDot"></span><span id="metaStatus">—</span></span>
           <span class="meta-k">Pipeline</span><span class="meta-v" id="metaPipeline">—</span>
-          <span class="meta-k">Triangles</span><span class="meta-v" id="metaTris">—</span>
-          <span class="meta-k">Seed</span><span class="meta-v" id="metaSeed">—</span>
+          <span class="meta-k" id="metaGeomLabel">Triangles</span><span class="meta-v" id="metaTris">—</span>
+          <span class="meta-k" id="metaSeedLabel">Seed</span><span class="meta-v" id="metaSeed">—</span>
           <span class="meta-k">Durée</span><span class="meta-v" id="metaTime">—</span>
         </div>
       </details>
@@ -451,7 +451,7 @@
 
     <div class="drop-overlay" id="dropOverlay">
       <div class="drop-box">
-        <h2>Dépose ton bundle .zip ou .glb</h2>
+        <h2>Dépose ton bundle .zip, .glb ou .ply</h2>
         <p>Chargement local instantané dans le navigateur</p>
       </div>
     </div>
@@ -462,7 +462,8 @@
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
-        "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js"
+        "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js",
+        "@sparkjsdev/spark": "https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@0.1.10/dist/spark.module.js"
       }
     }
   </script>
@@ -1100,10 +1101,24 @@
     let customFocusPoint = null;
     let pickFocusMode = false;
     let currentAvatarName = 'avatar';
-    let loadedBuffers = { textured: null, shape: null };
+    let loadedBuffers = { primary: null, secondary: null, kind: 'glb' };
+    let sparkModule = null;
+    let sparkRenderer = null;
+    let activeSplatMesh = null;
+    let isSplatModel = false;
+
+    function clearAvatar() {
+      if (activeSplatMesh) {
+        avatarRoot.remove(activeSplatMesh);
+        if (typeof activeSplatMesh.dispose === 'function') activeSplatMesh.dispose();
+        activeSplatMesh = null;
+      }
+      isSplatModel = false;
+      clearGroup(avatarRoot);
+    }
 
     function buildDemoPlaceholder() {
-      clearGroup(avatarRoot);
+      clearAvatar();
       const mat = new THREE.MeshStandardMaterial({ color: 0xb8a895, roughness: 0.45, metalness: 0.06 });
       const darkMat = new THREE.MeshStandardMaterial({ color: 0x262932, roughness: 0.55, metalness: 0.1 });
       const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.92, 36), darkMat);
@@ -1167,7 +1182,7 @@
     async function loadGlbArrayBuffer(buffer) {
       return new Promise((resolve, reject) => {
         gltfLoader.parse(buffer, '', (gltf) => {
-          clearGroup(avatarRoot);
+          clearAvatar();
           const model = gltf.scene;
 
           const box = new THREE.Box3().setFromObject(model);
@@ -1205,11 +1220,56 @@
           avatarRoot.add(model);
           avatarHeight = 1.75;
           customFocusPoint = null;
+          document.getElementById('metaGeomLabel').textContent = 'Triangles';
           document.getElementById('metaTris').textContent = Math.round(triangles).toLocaleString('fr-FR');
+          updateOptics();
           requestRender(true);
           resolve(triangles);
         }, reject);
       });
+    }
+
+    async function loadPlyArrayBuffer(buffer) {
+      if (!sparkModule) {
+        sparkModule = await import('@sparkjsdev/spark');
+      }
+      if (!sparkRenderer) {
+        sparkRenderer = new sparkModule.SparkRenderer({
+          renderer,
+          preUpdate: true,
+        });
+        scene.add(sparkRenderer);
+      }
+
+      clearAvatar();
+      const splatMesh = new sparkModule.SplatMesh({
+        fileBytes: new Uint8Array(buffer.slice(0)),
+        fileType: sparkModule.SplatFileType.PLY,
+      });
+      await splatMesh.initialized;
+
+      const box = splatMesh.getBoundingBox(true);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      const scale = 1.75 / Math.max(size.y, 0.001);
+      splatMesh.scale.setScalar(scale);
+      splatMesh.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+      avatarRoot.add(splatMesh);
+      activeSplatMesh = splatMesh;
+      isSplatModel = true;
+      avatarHeight = 1.75;
+      customFocusPoint = null;
+
+      const numSplats = splatMesh.packedSplats?.numSplats ?? 0;
+      document.getElementById('metaGeomLabel').textContent = 'Gaussiennes';
+      document.getElementById('metaTris').textContent = numSplats.toLocaleString('fr-FR');
+      updateOptics();
+      requestRender(true);
+      return numSplats;
     }
 
     // --- Camera Shots & Real 70mm f/2.8 Optics ---
@@ -1272,8 +1332,8 @@
       if (dofToggle.checked) {
         // Gentle optical bokeh on exterior landscape seen through the panoramic window
         scene.backgroundBlurriness = THREE.MathUtils.clamp(0.032 * dofFactor, 0.008, 0.075);
-        // Real progressive z-buffer DoF across the luxury interior (subject sharp, console/window/terrace softly blurred)
-        bokehPass.enabled = true;
+        // Real progressive z-buffer DoF for opaque GLB meshes (disabled on 3DGS splats so face stays razor-sharp)
+        bokehPass.enabled = !isSplatModel;
         bokehPass.uniforms['focus'].value = dist;
         bokehPass.uniforms['aperture'].value = THREE.MathUtils.clamp(0.0017 * dofFactor, 0.0003, 0.0046);
         bokehPass.uniforms['maxblur'].value = THREE.MathUtils.clamp(0.010 * dofFactor, 0.002, 0.018);
@@ -1322,20 +1382,37 @@
       if (pickFocusMode || ev.shiftKey) tryPickFocus(ev);
     });
 
-    // --- Bundle (.zip) and .glb Loading ---
+    // --- Bundle (.zip), .glb and 3DGS .ply Loading ---
     async function loadFileBytes(arrayBuffer, filename) {
       const lower = filename.toLowerCase();
-      loadedBuffers = { textured: null, shape: null };
+      loadedBuffers = { primary: null, secondary: null, kind: 'glb' };
       meshVariantRow.style.display = 'none';
+
+      if (lower.endsWith('.ply')) {
+        currentAvatarName = filename.replace(/\.ply$/i, '');
+        loadedBuffers = { primary: arrayBuffer, secondary: null, kind: 'ply' };
+        await loadPlyArrayBuffer(arrayBuffer);
+        avatarLabel.textContent = currentAvatarName;
+        statusDot.className = 'dot pass';
+        document.getElementById('metaStatus').textContent = '3DGS PLY direct';
+        document.getElementById('metaPipeline').textContent = 'LHM++ (3DGS)';
+        document.getElementById('metaSeedLabel').textContent = 'Pose';
+        document.getElementById('metaSeed').textContent = '—';
+        document.getElementById('metaTime').textContent = '—';
+        refPreview.classList.remove('has-image');
+        applyShot('portrait');
+        return;
+      }
 
       if (lower.endsWith('.glb')) {
         currentAvatarName = filename.replace(/\.glb$/i, '');
-        loadedBuffers.textured = arrayBuffer;
+        loadedBuffers = { primary: arrayBuffer, secondary: null, kind: 'glb' };
         await loadGlbArrayBuffer(arrayBuffer);
         avatarLabel.textContent = currentAvatarName;
         statusDot.className = 'dot pass';
         document.getElementById('metaStatus').textContent = 'GLB direct';
         document.getElementById('metaPipeline').textContent = '—';
+        document.getElementById('metaSeedLabel').textContent = 'Seed';
         document.getElementById('metaSeed').textContent = '—';
         document.getElementById('metaTime').textContent = '—';
         refPreview.classList.remove('has-image');
@@ -1344,7 +1421,7 @@
       }
 
       if (!lower.endsWith('.zip')) {
-        showToast('Format non supporté : utilise un .zip ou un .glb.');
+        showToast('Format non supporté : utilise un .zip, .glb ou .ply.');
         return;
       }
 
@@ -1355,6 +1432,67 @@
       const manifestName = names.find((n) => n.toLowerCase().endsWith('manifest.json'));
       const manifest = manifestName ? JSON.parse(new TextDecoder().decode(entries[manifestName])) : {};
 
+      const sourceName =
+        (manifest.source_image && names.find((n) => n.endsWith(manifest.source_image))) ||
+        names.find((n) => /source\.(png|jpe?g|webp)$/i.test(n));
+
+      const plyNames = names.filter((n) => n.toLowerCase().endsWith('.ply'));
+      if (manifest.format === '3dgs_ply' || plyNames.length > 0) {
+        const mvName =
+          (manifest.variants?.multiview?.file && names.find((n) => n.endsWith(manifest.variants.multiview.file))) ||
+          plyNames.find((n) => n.toLowerCase().includes('multiview') || n.toLowerCase().includes('_mv'));
+        const singleName =
+          (manifest.variants?.single?.file && names.find((n) => n.endsWith(manifest.variants.single.file))) ||
+          plyNames.find((n) => n.toLowerCase().includes('single'));
+        const fallbackPly =
+          (manifest.final_ply && names.find((n) => n.endsWith(manifest.final_ply))) ||
+          plyNames[0];
+
+        const primaryName = mvName || fallbackPly;
+        const secondaryName = (mvName && singleName && singleName !== primaryName) ? singleName : null;
+        if (!primaryName) {
+          statusDot.className = 'dot fail';
+          showToast('Aucun fichier .ply trouvé dans ce .zip.');
+          return;
+        }
+
+        loadedBuffers = {
+          primary: entries[primaryName].slice().buffer,
+          secondary: secondaryName ? entries[secondaryName].slice().buffer : null,
+          kind: 'ply',
+        };
+        await loadPlyArrayBuffer(loadedBuffers.primary);
+
+        currentAvatarName = manifest.avatar || manifest.avatar_name || filename.replace(/_lhm_delivery\.zip$/i, '').replace(/\.zip$/i, '');
+        avatarLabel.textContent = currentAvatarName;
+        statusDot.className = 'dot pass';
+        document.getElementById('metaStatus').textContent = 'PASS · 3DGS';
+        document.getElementById('metaPipeline').textContent = manifest.model_name || manifest.engine || 'LHM++';
+        document.getElementById('metaSeedLabel').textContent = 'Pose';
+        document.getElementById('metaSeed').textContent = manifest.pose_mode || '—';
+        const vInfo = manifest.variants?.multiview || manifest.variants?.single;
+        document.getElementById('metaTime').textContent = vInfo?.elapsed_s ? `${vInfo.elapsed_s}s` : '—';
+
+        if (loadedBuffers.primary && loadedBuffers.secondary) {
+          btnTextured.textContent = '3 vues (Multiview)';
+          btnShape.textContent = '1 vue (Single)';
+          meshVariantRow.style.display = 'grid';
+          btnTextured.classList.add('active');
+          btnShape.classList.remove('active');
+        }
+
+        if (sourceName) {
+          const mime = sourceName.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+          refImg.src = URL.createObjectURL(new Blob([entries[sourceName]], { type: mime }));
+          refPreview.classList.add('has-image');
+        } else {
+          refPreview.classList.remove('has-image');
+        }
+
+        applyShot('portrait');
+        return;
+      }
+
       const texGlbName =
         (manifest.final_glb && names.find((n) => n.endsWith(manifest.final_glb))) ||
         findBySuffix('_hunyuan_textured.glb') ||
@@ -1364,17 +1502,14 @@
         (manifest.shape_glb && names.find((n) => n.endsWith(manifest.shape_glb))) ||
         findBySuffix('_hunyuan_shape.glb');
 
-      const sourceName =
-        (manifest.source_image && names.find((n) => n.endsWith(manifest.source_image))) ||
-        names.find((n) => /source\.(png|jpe?g|webp)$/i.test(n));
+      if (texGlbName) loadedBuffers.primary = entries[texGlbName].slice().buffer;
+      if (shapeGlbName) loadedBuffers.secondary = entries[shapeGlbName].slice().buffer;
+      loadedBuffers.kind = 'glb';
 
-      if (texGlbName) loadedBuffers.textured = entries[texGlbName].slice().buffer;
-      if (shapeGlbName) loadedBuffers.shape = entries[shapeGlbName].slice().buffer;
-
-      const primary = loadedBuffers.textured || loadedBuffers.shape;
+      const primary = loadedBuffers.primary || loadedBuffers.secondary;
       if (!primary) {
         statusDot.className = 'dot fail';
-        showToast('Aucun fichier .glb trouvé dans ce .zip.');
+        showToast('Aucun fichier .glb ou .ply trouvé dans ce .zip.');
         return;
       }
 
@@ -1382,14 +1517,17 @@
       currentAvatarName = manifest.avatar_name || filename.replace(/_hunyuan_delivery\.zip$/i, '').replace(/\.zip$/i, '');
       avatarLabel.textContent = currentAvatarName;
 
-      const pass = manifest.texture_status === 'PASS' || (!manifest.texture_status && Boolean(loadedBuffers.textured));
+      const pass = manifest.texture_status === 'PASS' || (!manifest.texture_status && Boolean(loadedBuffers.primary));
       statusDot.className = `dot ${pass ? 'pass' : 'fail'}`;
-      document.getElementById('metaStatus').textContent = manifest.texture_status || (loadedBuffers.textured ? 'PASS' : 'SHAPE ONLY');
+      document.getElementById('metaStatus').textContent = manifest.texture_status || (loadedBuffers.primary ? 'PASS' : 'SHAPE ONLY');
       document.getElementById('metaPipeline').textContent = manifest.pipeline || 'Hunyuan3D';
+      document.getElementById('metaSeedLabel').textContent = 'Seed';
       document.getElementById('metaSeed').textContent = manifest.seed ?? '—';
       document.getElementById('metaTime').textContent = manifest.elapsed_seconds ? `${manifest.elapsed_seconds}s` : '—';
 
-      if (loadedBuffers.textured && loadedBuffers.shape) {
+      if (loadedBuffers.primary && loadedBuffers.secondary) {
+        btnTextured.textContent = 'Texturé';
+        btnShape.textContent = 'Shape brut';
         meshVariantRow.style.display = 'grid';
         btnTextured.classList.add('active');
         btnShape.classList.remove('active');
@@ -1406,8 +1544,16 @@
       applyShot('portrait');
     }
 
+    function drawScene() {
+      if (bokehPass.enabled && !isSplatModel) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    }
+
     function exportPortraitPng() {
-      composer.render();
+      drawScene();
       canvas.toBlob((blob) => {
         if (!blob) return;
         const a = document.createElement('a');
@@ -1437,14 +1583,16 @@
     });
 
     btnTextured.addEventListener('click', async () => {
-      if (!loadedBuffers.textured) return;
-      await loadGlbArrayBuffer(loadedBuffers.textured);
+      if (!loadedBuffers.primary) return;
+      if (loadedBuffers.kind === 'ply') await loadPlyArrayBuffer(loadedBuffers.primary);
+      else await loadGlbArrayBuffer(loadedBuffers.primary);
       btnTextured.classList.add('active');
       btnShape.classList.remove('active');
     });
     btnShape.addEventListener('click', async () => {
-      if (!loadedBuffers.shape) return;
-      await loadGlbArrayBuffer(loadedBuffers.shape);
+      if (!loadedBuffers.secondary) return;
+      if (loadedBuffers.kind === 'ply') await loadPlyArrayBuffer(loadedBuffers.secondary);
+      else await loadGlbArrayBuffer(loadedBuffers.secondary);
       btnShape.classList.add('active');
       btnTextured.classList.remove('active');
     });
@@ -1537,7 +1685,7 @@
         bokehPass.uniforms['focus'].value = dist;
         focusDistLabel.textContent = `${customFocusPoint ? 'MF' : 'AF'} ${dist.toFixed(2)} m`;
       }
-      composer.render();
+      drawScene();
       if (isInteracting || moved || --settleFrames > 0) {
         rafId = requestAnimationFrame(renderFrame);
       }
