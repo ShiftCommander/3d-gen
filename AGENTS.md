@@ -17,5 +17,5 @@ Règles permanentes à respecter sur ce dépôt par tout agent ou contributeur.
 
 ## 3. Hygiène générale du dépôt
 - **Une seule langue : français** pour la documentation, avec un seul `README.md` (pas de fichiers Markdown éparpillés ni de doublons EN/FR).
-- Ne jamais suivre `.DS_Store` ni les archives `outputs/*.zip` dans git.
+- **Zéro doublon de fichiers ou d'archives** : dans `outputs/`, ne jamais dupliquer un même bundle `.zip` sous deux noms (1 fichier par variante/run réel, ex. `laurent_mv_hunyuan_delivery.zip`), et vérifier `git ls-files` avant commit pour ne jamais suivre `.DS_Store` ni `outputs/*.zip` dans git.
 - Ne jamais proposer, convertir ni conserver d'enregistrements vidéo de sessions navigateur.
