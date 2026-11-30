@@ -12,14 +12,11 @@ Pipeline **photo → avatar 3D texturé** (`Hunyuan3D`), studio de rendu portrai
 
 ---
 
-## 2. Génération 3D sur GPU gratuit
+## 2. Génération 3D sur GPU gratuit (Kaggle)
 
-Deux notebooks unifiés sont fournis (téléchargement automatique du portrait depuis `assets/`, nettoyage & réduction de faces avant texturing, empaquetage `.zip`, échec volontaire si `texture_status != PASS`) :
+Un unique notebook idempotent est fourni ([notebooks/kaggle_hunyuan3d_avatar.ipynb](notebooks/kaggle_hunyuan3d_avatar.ipynb)) : téléchargement automatique depuis `assets/`, modes `multiview` (`Hunyuan3D-2mv` : `front` + `left` + `back`) ou `single` (`Hunyuan3D-2.1` 3,3B), réduction à 100 000 faces, `Hunyuan3D-Paint` 360°, re-projection HD multi-vues 2K anti-coutures, et empaquetage `.zip`.
 
-| Plateforme | Notebook | Réglages recommandés |
-|---|---|---|
-| **Kaggle** *(recommandé — 29 Go RAM + 2×15 Go VRAM)* | [notebooks/kaggle_hunyuan3d_avatar.ipynb](notebooks/kaggle_hunyuan3d_avatar.ipynb) | `Accelerator: GPU T4 x2`, `Internet: ON`, choisir `AVATAR_NAME` en cellule 2, **Run All** |
-| **Google Colab** | [notebooks/colab_hunyuan3d_avatar.ipynb](notebooks/colab_hunyuan3d_avatar.ipynb) | `Exécution > GPU T4`, choisir `AVATAR_NAME` en cellule 2, **Tout exécuter** |
+- **Réglages Kaggle** : `Accelerator: GPU T4 x2` (29 Go RAM + 2×15 Go VRAM), `Internet: ON`, choisir `MODE` & `AVATAR_NAME` en cellule 2, **Run All**.
 
 ### Contrat du bundle de livraison (`schema_version: "2.0"`)
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Re-project a full-resolution front reference photo onto a textured Hunyuan3D GLB UV atlas.
+"""Multi-view HD photo re-projection onto a textured Hunyuan3D GLB UV atlas (pure NumPy + PIL + Trimesh).
 
-Uses pure NumPy + PIL + Trimesh (no CUDA/OpenCV required):
-1. Computes seam-safe smooth normals across coincident 3D vertices.
-2. Auto-aligns the 3D mesh front view to the source silhouette (maximizing IoU over FoV + scale + offset).
-3. Rasterizes a front-view Z-buffer to prevent bleeding onto occluded/back geometry.
-4. Re-projects crisp native pixels from the source image onto visible front-facing UV texels
-   with smooth normal-based feathering into the 360° painted texture.
+Features:
+1. Supports front (+Z) plus optional left (+X/-X auto-detected) and back (-Z) HD reference photos.
+2. Auto-aligns each view to the 3D mesh silhouette via IoU maximization over FoV + scale + offset.
+3. Uses a per-view Z-buffer to prevent bleeding onto occluded geometry.
+4. Eliminates xatlas UV-seam cracks and 1px triangle-rasterization specks via iterative UV seam dilation
+   and gap-filling in atlas space.
+5. Bakes seam-safe smooth vertex normals into the exported GLB.
 """
 from __future__ import annotations
 
@@ -33,7 +34,6 @@ def extract_foreground_mask(img: Image.Image) -> np.ndarray:
     bg_color = np.median(corners, axis=0)
     dist = np.linalg.norm(rgb - bg_color[None, None, :], axis=2)
 
-    # Flood-fill background from image borders with adaptive threshold
     bg_like = dist < 28.0
     visited = np.zeros((h, w), dtype=bool)
     q: deque[tuple[int, int]] = deque()
@@ -59,8 +59,7 @@ def extract_foreground_mask(img: Image.Image) -> np.ndarray:
                 visited[ny, nx] = True
                 q.append((ny, nx))
 
-    mask = (~visited).astype(np.float32)
-    return mask
+    return (~visited).astype(np.float32)
 
 
 def compute_seam_safe_normals(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
@@ -70,7 +69,6 @@ def compute_seam_safe_normals(vertices: np.ndarray, faces: np.ndarray) -> np.nda
     v2 = vertices[faces[:, 2]]
     fn = np.cross(v1 - v0, v2 - v0)
 
-    # Hash quantized 3D positions so split UV vertices share smooth normals
     q = np.round(vertices * 1e4).astype(np.int64)
     _, inv = np.unique(q, axis=0, return_inverse=True)
     n_unique = int(inv.max()) + 1
@@ -85,6 +83,16 @@ def compute_seam_safe_normals(vertices: np.ndarray, faces: np.ndarray) -> np.nda
     return acc[inv].astype(np.float32)
 
 
+def rotate_y(arr: np.ndarray, yaw_deg: float) -> np.ndarray:
+    """Rotate Nx3 array around +Y axis so a target view faces +Z."""
+    rad = np.deg2rad(yaw_deg)
+    c, s = float(np.cos(rad)), float(np.sin(rad))
+    x = arr[:, 0] * c + arr[:, 2] * s
+    y = arr[:, 1]
+    z = -arr[:, 0] * s + arr[:, 2] * c
+    return np.stack([x, y, z], axis=1).astype(np.float32)
+
+
 def project_points(
     verts: np.ndarray,
     fov_deg: float,
@@ -92,27 +100,16 @@ def project_points(
     scale: float,
     tx: float,
     ty: float,
-    img_w: int,
-    img_h: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Project 3D vertices (+Z towards camera, +Y up) into image pixel coords (px, py) and depth z."""
-    x = verts[:, 0]
-    y = verts[:, 1]
-    z = verts[:, 2]
-
+    x, y, z = verts[:, 0], verts[:, 1], verts[:, 2]
     if fov_deg > 1.0:
         d = np.maximum(cam_dist - z, 0.05)
         f = cam_dist / (2.0 * np.tan(np.deg2rad(fov_deg) * 0.5))
-        # Normalized camera plane coords
         xn = (x / d) * f
         yn = (y / d) * f
     else:
-        xn = x
-        yn = y
-
-    px = xn * scale + tx
-    py = -yn * scale + ty
-    return px, py, z
+        xn, yn = x, y
+    return xn * scale + tx, -yn * scale + ty, z
 
 
 def rasterize_zbuffer(
@@ -123,14 +120,12 @@ def rasterize_zbuffer(
     w: int,
     h: int,
 ) -> np.ndarray:
-    """Vectorized front Z-buffer (stores maximum z = closest to +Z camera)."""
     zbuf = np.full((h, w), -1e9, dtype=np.float32)
 
     x0, x1, x2 = px[faces[:, 0]], px[faces[:, 1]], px[faces[:, 2]]
     y0, y1, y2 = py[faces[:, 0]], py[faces[:, 1]], py[faces[:, 2]]
     z0, z1, z2 = z[faces[:, 0]], z[faces[:, 1]], z[faces[:, 2]]
 
-    # Signed area in screen space
     denom = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
     valid = np.abs(denom) > 1e-6
 
@@ -147,7 +142,6 @@ def rasterize_zbuffer(
     if len(idxs) == 0:
         return zbuf
 
-    # Fast path: batch small triangles (bw <= 24, bh <= 24)
     small_mask = (bw[idxs] <= 24) & (bh[idxs] <= 24)
     small_idxs = idxs[small_mask]
     large_idxs = idxs[~small_mask]
@@ -168,7 +162,6 @@ def rasterize_zbuffer(
 
             cx = gx.astype(np.float32) + 0.5
             cy = gy.astype(np.float32) + 0.5
-
             inv_d = (1.0 / denom[ci])[:, None]
             w0 = ((y1[ci, None] - y2[ci, None]) * (cx - x2[ci, None]) + (x2[ci, None] - x1[ci, None]) * (cy - y2[ci, None])) * inv_d
             w1 = ((y2[ci, None] - y0[ci, None]) * (cx - x2[ci, None]) + (x0[ci, None] - x2[ci, None]) * (cy - y2[ci, None])) * inv_d
@@ -201,17 +194,15 @@ def rasterize_zbuffer(
 
 
 def fit_camera_alignment(
-    verts: np.ndarray,
+    verts_cam: np.ndarray,
     faces: np.ndarray,
     src_mask: np.ndarray,
 ) -> dict:
-    """Align mesh front view (+Z) to the foreground silhouette of the source photo via IoU maximization."""
     src_h, src_w = src_mask.shape
     ys, xs = np.nonzero(src_mask > 0.5)
     if len(xs) == 0:
         raise RuntimeError("Empty foreground mask in source image.")
 
-    # Downscale mask to 256px max side for fast IoU optimization
     s_factor = 256.0 / max(src_h, src_w)
     dw = max(32, int(round(src_w * s_factor)))
     dh = max(32, int(round(src_h * s_factor)))
@@ -225,24 +216,21 @@ def fit_camera_alignment(
     src_cy = (sy_min + sy_max) * 0.5
     src_bh = max(1.0, float(sy_max - sy_min))
 
-    cam_dist = float(np.max(verts[:, 1]) - np.min(verts[:, 1])) * 2.2
+    cam_dist = float(np.max(verts_cam[:, 1]) - np.min(verts_cam[:, 1])) * 2.2
     best = {"iou": -1.0, "fov": 0.0, "scale": 1.0, "tx": src_cx, "ty": src_cy, "cam_dist": cam_dist}
 
-    # Coarse search over FoV (ortho + typical portrait FoVs)
-    for fov in (0.0, 20.0, 35.0, 45.0, 55.0):
-        px0, py0, _ = project_points(verts, fov, cam_dist, 1.0, 0.0, 0.0, src_w, src_h)
+    for fov in (0.0, 20.0, 35.0, 45.0):
+        px0, py0, _ = project_points(verts_cam, fov, cam_dist, 1.0, 0.0, 0.0)
         m_bh = max(1e-4, float(py0.max() - py0.min()))
         m_cx = (px0.min() + px0.max()) * 0.5
         m_cy = (py0.min() + py0.max()) * 0.5
         base_scale = src_bh / m_bh
-        base_tx = src_cx - m_cx * base_scale
-        base_ty = src_cy - m_cy * base_scale
 
-        for ds in (0.96, 0.99, 1.0, 1.01, 1.04):
+        for ds in (0.97, 1.0, 1.03):
             sc = base_scale * ds
             tx = src_cx - m_cx * sc
             ty = src_cy - m_cy * sc
-            px, py, z = project_points(verts, fov, cam_dist, sc * s_factor, tx * s_factor, ty * s_factor, dw, dh)
+            px, py, z = project_points(verts_cam, fov, cam_dist, sc * s_factor, tx * s_factor, ty * s_factor)
             zb = rasterize_zbuffer(px, py, z, faces, dw, dh)
             mesh_mask = zb > -1e8
             inter = np.logical_and(mesh_mask, mask_small).sum()
@@ -251,7 +239,6 @@ def fit_camera_alignment(
             if iou > best["iou"]:
                 best = {"iou": iou, "fov": fov, "scale": sc, "tx": tx, "ty": ty, "cam_dist": cam_dist}
 
-    # Local fine refinement around best (scale, tx, ty)
     for step_px, step_sc in ((8.0, 0.015), (3.0, 0.006), (1.0, 0.002)):
         improved = True
         while improved:
@@ -265,7 +252,7 @@ def fit_camera_alignment(
                 tx = best["tx"] + dtx
                 ty = best["ty"] + dty
                 px, py, z = project_points(
-                    verts, best["fov"], cam_dist, sc * s_factor, tx * s_factor, ty * s_factor, dw, dh
+                    verts_cam, best["fov"], cam_dist, sc * s_factor, tx * s_factor, ty * s_factor
                 )
                 zb = rasterize_zbuffer(px, py, z, faces, dw, dh)
                 mesh_mask = zb > -1e8
@@ -281,7 +268,6 @@ def fit_camera_alignment(
 
 
 def sample_bilinear(img_arr: np.ndarray, px: np.ndarray, py: np.ndarray) -> np.ndarray:
-    """Bilinear sample HxWxC float32 image at float pixel coords (px, py)."""
     h, w = img_arr.shape[:2]
     x = np.clip(px, 0.0, w - 1.001)
     y = np.clip(py, 0.0, h - 1.001)
@@ -291,11 +277,9 @@ def sample_bilinear(img_arr: np.ndarray, px: np.ndarray, py: np.ndarray) -> np.n
     y1 = np.minimum(y0 + 1, h - 1)
     fx = x - x0
     fy = y - y0
-
     if img_arr.ndim == 3:
         fx = fx[:, None]
         fy = fy[:, None]
-
     c00 = img_arr[y0, x0]
     c10 = img_arr[y0, x1]
     c01 = img_arr[y1, x0]
@@ -308,90 +292,106 @@ def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
     return t * t * (3.0 - 2.0 * t)
 
 
-def reproject_hd_onto_glb(
-    glb_path: Path,
+def dilate_uv_projection(proj_rgb: np.ndarray, proj_w: np.ndarray, passes: int = 5) -> tuple[np.ndarray, np.ndarray]:
+    """Iteratively fill 1px rasterization cracks and bleed UV island borders to eliminate seam artifacts."""
+    rgb = proj_rgb.copy()
+    w = proj_w.copy()
+    shifts = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
+
+    for _ in range(passes):
+        holes = w < 0.04
+        if not np.any(holes):
+            break
+        acc_rgb = np.zeros_like(rgb)
+        acc_w = np.zeros_like(w)
+        cnt = np.zeros_like(w)
+        for dy, dx in shifts:
+            nw = np.roll(np.roll(w, dy, axis=0), dx, axis=1)
+            nrgb = np.roll(np.roll(rgb, dy, axis=0), dx, axis=1)
+            valid = nw >= 0.04
+            acc_rgb += nrgb * valid[:, :, None]
+            acc_w += nw * valid
+            cnt += valid
+        fill = holes & (cnt > 0)
+        if not np.any(fill):
+            break
+        rgb[fill] = acc_rgb[fill] / cnt[fill, None]
+        w[fill] = acc_w[fill] / cnt[fill]
+
+    return rgb, w
+
+
+def project_single_view(
+    verts: np.ndarray,
+    faces: np.ndarray,
+    uv: np.ndarray,
+    normals: np.ndarray,
     source_path: Path,
-    out_glb_path: Path,
-    tex_size: int = 2048,
-    debug_dir: Path | None = None,
+    candidate_yaws: tuple[float, ...],
+    tex_size: int,
+    priority: float,
+    acc_rgb: np.ndarray,
+    acc_w: np.ndarray,
+    max_w: np.ndarray,
+    min_iou: float = 0.72,
 ) -> dict:
-    loaded = trimesh.load(glb_path, force="scene")
-    if not loaded.geometry:
-        raise RuntimeError(f"No mesh geometry in {glb_path}")
-
-    mesh_name = next(iter(loaded.geometry.keys()))
-    mesh = loaded.geometry[mesh_name]
-    if getattr(mesh.visual, "uv", None) is None:
-        raise RuntimeError("Mesh has no UV coordinates; cannot re-project HD texture.")
-
-    mat = mesh.visual.material
-    base_tex = getattr(mat, "baseColorTexture", None) or getattr(mat, "image", None)
-    if base_tex is None:
-        raise RuntimeError("Mesh material has no baseColorTexture.")
-
-    base_tex = base_tex.convert("RGB")
-    if base_tex.size != (tex_size, tex_size):
-        base_tex = base_tex.resize((tex_size, tex_size), Image.Resampling.LANCZOS)
-    atlas = np.asarray(base_tex, dtype=np.float32)
-
     src_img = Image.open(source_path)
     src_mask = extract_foreground_mask(src_img)
-    # Slightly erode silhouette edge so background halo pixels never project onto rim edges
     eroded_pil = Image.fromarray((src_mask * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(5))
     eroded_pil = eroded_pil.filter(ImageFilter.GaussianBlur(radius=1.5))
     src_alpha = np.asarray(eroded_pil, dtype=np.float32) / 255.0
     src_rgb = np.asarray(src_img.convert("RGB"), dtype=np.float32)
     src_h, src_w = src_rgb.shape[:2]
 
-    verts = np.asarray(mesh.vertices, dtype=np.float32)
-    faces = np.asarray(mesh.faces, dtype=np.int32)
-    uv = np.asarray(mesh.visual.uv, dtype=np.float32)
-    normals = compute_seam_safe_normals(verts, faces)
+    best_yaw = candidate_yaws[0]
+    best_align = None
+    best_vcam = None
+    for yaw in candidate_yaws:
+        v_cam = rotate_y(verts, yaw)
+        al = fit_camera_alignment(v_cam, faces, src_mask)
+        if best_align is None or al["iou"] > best_align["iou"]:
+            best_align = al
+            best_yaw = yaw
+            best_vcam = v_cam
 
-    # Fit camera alignment on front silhouette
-    align = fit_camera_alignment(verts, faces, src_mask)
+    assert best_align is not None and best_vcam is not None
+    if best_align["iou"] < min_iou:
+        return {"skipped": True, "reason": f"iou {best_align['iou']:.4f} < {min_iou}", "yaw": best_yaw}
+
+    n_cam = rotate_y(normals, best_yaw)
     px, py, z = project_points(
-        verts, align["fov"], align["cam_dist"], align["scale"], align["tx"], align["ty"], src_w, src_h
+        best_vcam, best_align["fov"], best_align["cam_dist"], best_align["scale"], best_align["tx"], best_align["ty"]
     )
     zbuf = rasterize_zbuffer(px, py, z, faces, src_w, src_h)
     depth_span = max(1e-4, float(z.max() - z.min()))
-    z_eps = 0.018 * depth_span
+    z_eps = 0.022 * depth_span
 
-    if debug_dir is not None:
-        debug_dir.mkdir(parents=True, exist_ok=True)
-        overlay = src_rgb.copy()
-        mesh_sil = zbuf > -1e8
-        overlay[mesh_sil] = overlay[mesh_sil] * 0.65 + np.array([40.0, 220.0, 120.0]) * 0.35
-        Image.fromarray(np.clip(overlay, 0, 255).astype(np.uint8)).save(debug_dir / "alignment_overlay.png")
-
-    # Rasterize UV triangles directly into the 2048x2048 atlas
-    # Note: glTF/trimesh UV v=0 is bottom, v=1 is top -> image row y = (1 - v) * (tex_size - 1)
     u_px = uv[:, 0] * (tex_size - 1)
     v_px = (1.0 - uv[:, 1]) * (tex_size - 1)
 
     ux0, ux1, ux2 = u_px[faces[:, 0]], u_px[faces[:, 1]], u_px[faces[:, 2]]
     vy0, vy1, vy2 = v_px[faces[:, 0]], v_px[faces[:, 1]], v_px[faces[:, 2]]
-    nz = normals[:, 2]
+    nz = n_cam[:, 2]
 
-    # Skip triangles whose all 3 vertices face away from the camera
-    tri_front = (nz[faces[:, 0]] > 0.15) | (nz[faces[:, 1]] > 0.15) | (nz[faces[:, 2]] > 0.15)
+    tri_front = (nz[faces[:, 0]] > 0.12) | (nz[faces[:, 1]] > 0.12) | (nz[faces[:, 2]] > 0.12)
     denom = (vy1 - vy2) * (ux0 - ux2) + (ux2 - ux1) * (vy0 - vy2)
     valid = tri_front & (np.abs(denom) > 1e-6)
 
-    min_x = np.clip(np.floor(np.minimum(np.minimum(ux0, ux1), ux2)).astype(np.int32), 0, tex_size - 1)
-    max_x = np.clip(np.ceil(np.maximum(np.maximum(ux0, ux1), ux2)).astype(np.int32), 0, tex_size - 1)
-    min_y = np.clip(np.floor(np.minimum(np.minimum(vy0, vy1), vy2)).astype(np.int32), 0, tex_size - 1)
-    max_y = np.clip(np.ceil(np.maximum(np.maximum(vy0, vy1), vy2)).astype(np.int32), 0, tex_size - 1)
+    # Expand UV bounding boxes by 1px to catch sliver triangles & UV seam pixels
+    min_x = np.clip(np.floor(np.minimum(np.minimum(ux0, ux1), ux2)).astype(np.int32) - 1, 0, tex_size - 1)
+    max_x = np.clip(np.ceil(np.maximum(np.maximum(ux0, ux1), ux2)).astype(np.int32) + 1, 0, tex_size - 1)
+    min_y = np.clip(np.floor(np.minimum(np.minimum(vy0, vy1), vy2)).astype(np.int32) - 1, 0, tex_size - 1)
+    max_y = np.clip(np.ceil(np.maximum(np.maximum(vy0, vy1), vy2)).astype(np.int32) + 1, 0, tex_size - 1)
 
     bw = max_x - min_x + 1
     bh = max_y - min_y + 1
     valid &= (bw > 0) & (bh > 0)
 
-    proj_rgb = np.zeros_like(atlas)
-    proj_w = np.zeros((tex_size, tex_size), dtype=np.float32)
+    view_rgb = np.zeros((tex_size, tex_size, 3), dtype=np.float32)
+    view_w = np.zeros((tex_size, tex_size), dtype=np.float32)
 
     idxs = np.nonzero(valid)[0]
-    small_mask = (bw[idxs] <= 24) & (bh[idxs] <= 24)
+    small_mask = (bw[idxs] <= 26) & (bh[idxs] <= 26)
     small_idxs = idxs[small_mask]
     large_idxs = idxs[~small_mask]
 
@@ -401,13 +401,12 @@ def reproject_hd_onto_glb(
         s_z = w0 * z[f0] + w1 * z[f1] + w2 * z[f2]
         s_nz = w0 * nz[f0] + w1 * nz[f1] + w2 * nz[f2]
 
-        in_img = (s_px >= 0) & (s_px < src_w - 1) & (s_py >= 0) & (s_py < src_h - 1) & (s_nz > 0.25)
+        in_img = (s_px >= 0) & (s_px < src_w - 1) & (s_py >= 0) & (s_py < src_h - 1) & (s_nz > 0.22)
         if not np.any(in_img):
             return
         iy, ix = iy[in_img], ix[in_img]
         s_px, s_py, s_z, s_nz = s_px[in_img], s_py[in_img], s_z[in_img], s_nz[in_img]
 
-        # Visibility check against front Z-buffer
         zi_x = np.clip(np.round(s_px).astype(np.int32), 0, src_w - 1)
         zi_y = np.clip(np.round(s_py).astype(np.int32), 0, src_h - 1)
         vis = s_z >= (zbuf[zi_y, zi_x] - z_eps)
@@ -417,19 +416,18 @@ def reproject_hd_onto_glb(
         s_px, s_py, s_nz = s_px[vis], s_py[vis], s_nz[vis]
 
         a = sample_bilinear(src_alpha, s_px, s_py)
-        weight = smoothstep(0.28, 0.68, s_nz) * a
+        weight = smoothstep(0.24, 0.66, s_nz) * a
         keep = weight > 0.02
         if not np.any(keep):
             return
         iy, ix, s_px, s_py, weight = iy[keep], ix[keep], s_px[keep], s_py[keep], weight[keep]
         rgb_vals = sample_bilinear(src_rgb, s_px, s_py)
 
-        # Keep strongest front-facing sample per texel
-        cur = proj_w[iy, ix]
+        cur = view_w[iy, ix]
         better = weight > cur
         if np.any(better):
-            proj_w[iy[better], ix[better]] = weight[better]
-            proj_rgb[iy[better], ix[better]] = rgb_vals[better]
+            view_w[iy[better], ix[better]] = weight[better]
+            view_rgb[iy[better], ix[better]] = rgb_vals[better]
 
     if len(small_idxs) > 0:
         max_bw = int(bw[small_idxs].max())
@@ -452,21 +450,19 @@ def reproject_hd_onto_glb(
             w1 = ((vy2[ci, None] - vy0[ci, None]) * (cx - ux2[ci, None]) + (ux0[ci, None] - ux2[ci, None]) * (cy - vy2[ci, None])) * inv_d
             w2 = 1.0 - w0 - w1
 
-            # Slightly expanded triangle tolerance (-0.01) prevents 1px seam cracks between UV triangles
-            inside = in_box & (w0 >= -0.01) & (w1 >= -0.01) & (w2 >= -0.01)
+            inside = in_box & (w0 >= -0.04) & (w1 >= -0.04) & (w2 >= -0.04)
             if not np.any(inside):
                 continue
             t_idx, p_idx = np.nonzero(inside)
             f_ids = ci[t_idx]
+            w0c = np.clip(w0[t_idx, p_idx], 0.0, 1.0)
+            w1c = np.clip(w1[t_idx, p_idx], 0.0, 1.0)
+            w2c = np.clip(w2[t_idx, p_idx], 0.0, 1.0)
+            s = np.maximum(w0c + w1c + w2c, 1e-6)
             apply_samples(
-                gy[t_idx, p_idx],
-                gx[t_idx, p_idx],
-                np.clip(w0[t_idx, p_idx], 0.0, 1.0),
-                np.clip(w1[t_idx, p_idx], 0.0, 1.0),
-                np.clip(w2[t_idx, p_idx], 0.0, 1.0),
-                faces[f_ids, 0],
-                faces[f_ids, 1],
-                faces[f_ids, 2],
+                gy[t_idx, p_idx], gx[t_idx, p_idx],
+                w0c / s, w1c / s, w2c / s,
+                faces[f_ids, 0], faces[f_ids, 1], faces[f_ids, 2],
             )
 
     for i in large_idxs:
@@ -477,22 +473,98 @@ def reproject_hd_onto_glb(
         w0 = ((vy1[i] - vy2[i]) * (gx - ux2[i]) + (ux2[i] - ux1[i]) * (gy - vy2[i])) * inv_d
         w1 = ((vy2[i] - vy0[i]) * (gx - ux2[i]) + (ux0[i] - ux2[i]) * (gy - vy2[i])) * inv_d
         w2 = 1.0 - w0 - w1
-        inside = (w0 >= -0.01) & (w1 >= -0.01) & (w2 >= -0.01)
+        inside = (w0 >= -0.04) & (w1 >= -0.04) & (w2 >= -0.04)
         if not np.any(inside):
             continue
+        w0c, w1c, w2c = np.clip(w0[inside], 0.0, 1.0), np.clip(w1[inside], 0.0, 1.0), np.clip(w2[inside], 0.0, 1.0)
+        s = np.maximum(w0c + w1c + w2c, 1e-6)
         n_pix = int(inside.sum())
         apply_samples(
             np.floor(gy[inside]).astype(np.int32),
             np.floor(gx[inside]).astype(np.int32),
-            np.clip(w0[inside], 0.0, 1.0),
-            np.clip(w1[inside], 0.0, 1.0),
-            np.clip(w2[inside], 0.0, 1.0),
+            w0c / s, w1c / s, w2c / s,
             np.full(n_pix, faces[i, 0], dtype=np.int32),
             np.full(n_pix, faces[i, 1], dtype=np.int32),
             np.full(n_pix, faces[i, 2], dtype=np.int32),
         )
 
-    # Match painted base texture overall brightness/color slightly toward source front region for seamless sides
+    # Dilate per-view UV projection by 5 pixels to eliminate seam cracks & sliver specks
+    view_rgb, view_w = dilate_uv_projection(view_rgb, view_w, passes=5)
+
+    # Accumulate with priority^2 * weight^2 so the sharpest perpendicular view wins cleanly
+    eff_w = (view_w ** 2) * priority
+    acc_rgb += view_rgb * eff_w[:, :, None]
+    acc_w += eff_w
+    np.maximum(max_w, view_w, out=max_w)
+
+    return {
+        "skipped": False,
+        "yaw": best_yaw,
+        "alignment_iou": round(best_align["iou"], 4),
+        "alignment_fov": best_align["fov"],
+        "covered_pct": round(float((view_w > 0.2).mean() * 100.0), 2),
+    }
+
+
+def reproject_hd_onto_glb(
+    glb_path: Path,
+    source_path: Path,
+    out_glb_path: Path,
+    tex_size: int = 2048,
+    left_path: Path | None = None,
+    back_path: Path | None = None,
+    debug_dir: Path | None = None,
+) -> dict:
+    loaded = trimesh.load(glb_path, force="scene")
+    if not loaded.geometry:
+        raise RuntimeError(f"No mesh geometry in {glb_path}")
+
+    mesh_name = next(iter(loaded.geometry.keys()))
+    mesh = loaded.geometry[mesh_name]
+    if getattr(mesh.visual, "uv", None) is None:
+        raise RuntimeError("Mesh has no UV coordinates; cannot re-project HD texture.")
+
+    mat = mesh.visual.material
+    base_tex = getattr(mat, "baseColorTexture", None) or getattr(mat, "image", None)
+    if base_tex is None:
+        raise RuntimeError("Mesh material has no baseColorTexture.")
+
+    base_tex = base_tex.convert("RGB")
+    if base_tex.size != (tex_size, tex_size):
+        base_tex = base_tex.resize((tex_size, tex_size), Image.Resampling.LANCZOS)
+    atlas = np.asarray(base_tex, dtype=np.float32)
+
+    verts = np.asarray(mesh.vertices, dtype=np.float32)
+    faces = np.asarray(mesh.faces, dtype=np.int32)
+    uv = np.asarray(mesh.visual.uv, dtype=np.float32)
+    normals = compute_seam_safe_normals(verts, faces)
+
+    acc_rgb = np.zeros_like(atlas)
+    acc_w = np.zeros((tex_size, tex_size), dtype=np.float32)
+    max_w = np.zeros((tex_size, tex_size), dtype=np.float32)
+
+    views_report = {}
+    views_report["front"] = project_single_view(
+        verts, faces, uv, normals, source_path, (0.0,), tex_size, 1.35, acc_rgb, acc_w, max_w, min_iou=0.65
+    )
+    if left_path and left_path.exists():
+        views_report["left"] = project_single_view(
+            verts, faces, uv, normals, left_path, (90.0, -90.0), tex_size, 0.90, acc_rgb, acc_w, max_w, min_iou=0.72
+        )
+    if back_path and back_path.exists():
+        views_report["back"] = project_single_view(
+            verts, faces, uv, normals, back_path, (180.0,), tex_size, 0.95, acc_rgb, acc_w, max_w, min_iou=0.72
+        )
+
+    valid_proj = acc_w > 1e-4
+    proj_rgb = np.zeros_like(atlas)
+    proj_rgb[valid_proj] = acc_rgb[valid_proj] / acc_w[valid_proj, None]
+    proj_w = np.clip(max_w, 0.0, 1.0)
+
+    # Final 3-pass safety bleed on merged projection
+    proj_rgb, proj_w = dilate_uv_projection(proj_rgb, proj_w, passes=3)
+
+    # Gently match remaining 360° base painted regions to the source brightness/color
     strong = proj_w > 0.7
     if strong.sum() > 500:
         src_mean = proj_rgb[strong].mean(axis=0)
@@ -500,15 +572,14 @@ def reproject_hd_onto_glb(
         gain = np.clip(src_mean / np.maximum(base_mean, 10.0), 0.78, 1.28)
         atlas = np.clip(atlas * gain[None, None, :], 0.0, 255.0)
 
-    # Blend HD projected pixels cleanly over the 360° base atlas
     w3 = proj_w[:, :, None]
     final_atlas = np.clip(w3 * proj_rgb + (1.0 - w3) * atlas, 0.0, 255.0).astype(np.uint8)
     final_img = Image.fromarray(final_atlas, mode="RGB")
 
     if debug_dir is not None:
-        final_img.save(debug_dir / "atlas_reprojected.png")
+        debug_dir.mkdir(parents=True, exist_ok=True)
+        final_img.save(debug_dir / "atlas_reprojected_mv.png")
 
-    # Assign upgraded texture and seam-safe smooth vertex normals back to the mesh
     if hasattr(mat, "baseColorTexture"):
         mat.baseColorTexture = final_img
     elif hasattr(mat, "image"):
@@ -518,22 +589,26 @@ def reproject_hd_onto_glb(
     out_glb_path.parent.mkdir(parents=True, exist_ok=True)
     loaded.export(out_glb_path)
 
+    front_rep = views_report.get("front", {})
     return {
-        "alignment_iou": round(align["iou"], 4),
-        "alignment_fov": align["fov"],
+        "alignment_iou": front_rep.get("alignment_iou"),
+        "alignment_fov": front_rep.get("alignment_fov"),
         "projected_texels_pct": round(float((proj_w > 0.2).mean() * 100.0), 2),
         "tex_size": tex_size,
+        "views": views_report,
         "out_glb": str(out_glb_path),
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Re-project HD front source photo onto a textured GLB UV atlas.")
+    parser = argparse.ArgumentParser(description="Multi-view HD source photo re-projection onto a textured GLB.")
     parser.add_argument("--glb", required=True, help="Input textured GLB")
-    parser.add_argument("--source", required=True, help="High-res reference photo (PNG/RGBA)")
-    parser.add_argument("--out-glb", required=True, help="Output GLB with HD frontal re-projection")
+    parser.add_argument("--source", required=True, help="High-res front reference photo")
+    parser.add_argument("--left", default="", help="Optional high-res left profile photo")
+    parser.add_argument("--back", default="", help="Optional high-res back photo")
+    parser.add_argument("--out-glb", required=True, help="Output GLB with HD re-projection")
     parser.add_argument("--tex-size", type=int, default=2048, help="Output UV atlas resolution (default: 2048)")
-    parser.add_argument("--debug-dir", default="", help="Optional directory for alignment/atlas debug PNGs")
+    parser.add_argument("--debug-dir", default="", help="Optional directory for atlas debug PNG")
     args = parser.parse_args()
 
     res = reproject_hd_onto_glb(
@@ -541,6 +616,8 @@ def main() -> None:
         Path(args.source).resolve(),
         Path(args.out_glb).resolve(),
         tex_size=args.tex_size,
+        left_path=Path(args.left).resolve() if args.left else None,
+        back_path=Path(args.back).resolve() if args.back else None,
         debug_dir=Path(args.debug_dir).resolve() if args.debug_dir else None,
     )
     print(json.dumps(res, indent=2))

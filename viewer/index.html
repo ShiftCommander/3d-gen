@@ -588,7 +588,7 @@
 
       ctx.fillStyle = dark ? '#382b22' : '#9b7b56';
       ctx.fillRect(0, 0, size, size);
-      rctx.fillStyle = 'rgb(128,128,128)';
+      rctx.fillStyle = 'rgb(218,218,218)';
       rctx.fillRect(0, 0, size, size);
 
       const plankRows = 10;
@@ -606,7 +606,8 @@
           ctx.fillStyle = `hsl(${baseH}, ${baseS}%, ${baseL}%)`;
           ctx.fillRect(x, y, size * 0.5, plankH);
 
-          const roughVal = Math.round((dark ? 105 : 112) + tone * 24);
+          // True matte oiled wood roughness (0.82 - 0.92, never glossy glass!)
+          const roughVal = Math.round((dark ? 208 : 214) + tone * 20);
           rctx.fillStyle = `rgb(${roughVal},${roughVal},${roughVal})`;
           rctx.fillRect(x, y, size * 0.5, plankH);
 
@@ -813,14 +814,14 @@
       const roomD = frontZ - backZ;
       const centerZ = (backZ + frontZ) * 0.5;
 
-      // 1. Luxury Floor (Oak Parquet or Honed Travertine)
+      // 1. Luxury Matte Floor (Oiled Brushed Oak Parquet or Honed Matte Travertine — zero glass glare!)
       let floorMat;
       if (isTravertine) {
         const { map } = makeTravertineTextures();
-        floorMat = new THREE.MeshStandardMaterial({ map, roughness: 0.62, metalness: 0.02 });
+        floorMat = new THREE.MeshStandardMaterial({ map, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.22 });
       } else {
         const { map, roughnessMap } = makeOakParquetTextures(isDark);
-        floorMat = new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 0.52, metalness: 0.04 });
+        floorMat = new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.24 });
       }
       const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), floorMat);
       floor.rotation.x = -Math.PI / 2;
