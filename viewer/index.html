@@ -543,7 +543,7 @@
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
@@ -910,15 +910,21 @@
       const glassMat = new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.08,
         roughness: 0.08,
-        metalness: 0.1,
+        metalness: 0.05,
       });
-      const balustrade = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.02, 0.02), glassMat);
-      balustrade.position.set(-0.6, 0.52, backZ - 2.35);
+      const balustrade = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.94, 0.02), glassMat);
+      balustrade.position.set(-0.6, 0.47, backZ - 2.35);
       roomGroup.add(balustrade);
-      const railTop = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.025, 0.035), aluMat);
-      railTop.position.set(-0.6, 1.04, backZ - 2.35);
+      // Frameless low-iron glass balustrade with subtle champagne-silver micro-cap (no harsh black bar cutting portrait)
+      const railCapMat = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x5c5852 : 0xb8b2a8,
+        roughness: 0.35,
+        metalness: 0.65,
+      });
+      const railTop = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.014, 0.024), railCapMat);
+      railTop.position.set(-0.6, 0.945, backZ - 2.35);
       roomGroup.add(railTop);
 
       // Organic flowing sheer white linen drapery framing the far-left window edge
@@ -1234,9 +1240,14 @@
         sparkModule = await import('@sparkjsdev/spark');
       }
       if (!sparkRenderer) {
+        // Calibrated for LHM++ raw 3DGS (trained without mip-splat AA blur): low blurAmount + crisp focalAdjustment
         sparkRenderer = new sparkModule.SparkRenderer({
           renderer,
           preUpdate: true,
+          blurAmount: 0.04,
+          preBlurAmount: 0.0,
+          focalAdjustment: 1.35,
+          maxStdDev: Math.sqrt(6),
         });
         scene.add(sparkRenderer);
       }
@@ -1324,6 +1335,17 @@
 
       setFocalLength(focalMm);
       renderer.toneMappingExposure = exposure;
+
+      // Harmonize 3DGS splat luminance & color temperature with active interior preset + exposure slider
+      if (activeSplatMesh) {
+        const tintByBackdrop = {
+          penthouse: [0.97, 0.96, 0.94],
+          galerie:   [0.98, 0.98, 0.98],
+          attique:   [0.95, 0.91, 0.87],
+        };
+        const [tr, tg, tb] = tintByBackdrop[currentBackdrop] || [0.97, 0.97, 0.97];
+        activeSplatMesh.recolor.setRGB(tr * exposure, tg * exposure, tb * exposure);
+      }
 
       const focusTarget = customFocusPoint || controls.target;
       const dist = computeCameraPlaneFocus(focusTarget, offsetM);
