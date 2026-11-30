@@ -67,27 +67,32 @@
 
     .title-chip {
       position: absolute;
-      top: 18px;
-      left: 20px;
+      top: 16px;
+      left: 18px;
       pointer-events: none;
-      display: flex;
+      display: inline-flex;
       align-items: baseline;
       gap: 10px;
-      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(15, 16, 20, 0.46);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
     }
     .title-chip h1 {
       margin: 0;
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 500;
       letter-spacing: 0.02em;
       text-transform: capitalize;
-      color: rgba(245, 243, 239, 0.95);
+      color: rgba(248, 246, 242, 0.96);
     }
     .title-chip span {
       font-size: 11px;
       letter-spacing: 0.06em;
       text-transform: uppercase;
-      color: rgba(245, 243, 239, 0.68);
+      color: rgba(223, 169, 109, 0.92);
       font-variant-numeric: tabular-nums;
     }
 
@@ -557,7 +562,7 @@
     controls.maxPolarAngle = Math.PI * 0.51;
     controls.minPolarAngle = Math.PI * 0.18;
     controls.minDistance = 0.7;
-    controls.maxDistance = 4.3;
+    controls.maxDistance = 4.6;
 
     // --- Post-processing: Real Progressive Optical Bokeh (z-buffer of the luxury interior!) ---
     const composer = new EffectComposer(renderer);
@@ -570,7 +575,7 @@
     composer.addPass(bokehPass);
     composer.addPass(new OutputPass());
 
-    // --- High-Res Procedural PBR Architectural Textures (Oak Parquet, Honed Travertine, Lime Plaster) ---
+    // --- High-Res Procedural PBR Architectural Textures (Brushed Oak, Honed Travertine, Fine Limewash) ---
     function makeOakParquetTextures(dark = false) {
       const size = 1024;
       const cDiff = document.createElement('canvas');
@@ -581,40 +586,45 @@
       cRough.width = cRough.height = size;
       const rctx = cRough.getContext('2d');
 
-      const plankRows = 8;
+      ctx.fillStyle = dark ? '#382b22' : '#9b7b56';
+      ctx.fillRect(0, 0, size, size);
+      rctx.fillStyle = 'rgb(128,128,128)';
+      rctx.fillRect(0, 0, size, size);
+
+      const plankRows = 10;
       const plankH = size / plankRows;
 
       for (let row = 0; row < plankRows; row++) {
         const y = row * plankH;
-        const offset = (row % 2) * (size * 0.5);
-        for (let col = -1; col < 3; col++) {
+        const offset = ((row * 37) % 100) / 100 * (size * 0.5);
+        for (let col = -2; col < 4; col++) {
           const x = col * (size * 0.5) + offset;
           const tone = (Math.sin(row * 17.3 + col * 31.7) * 0.5 + 0.5);
-          const baseL = dark ? 24 + tone * 7 : 67 + tone * 8;
-          const baseS = dark ? 18 : 26;
-          const baseH = dark ? 28 : 33;
+          const baseL = dark ? 19 + tone * 7 : 54 + tone * 9;
+          const baseS = dark ? 24 : 36;
+          const baseH = dark ? 26 : 31;
           ctx.fillStyle = `hsl(${baseH}, ${baseS}%, ${baseL}%)`;
           ctx.fillRect(x, y, size * 0.5, plankH);
 
-          const roughVal = Math.round((dark ? 115 : 128) + tone * 22);
+          const roughVal = Math.round((dark ? 105 : 112) + tone * 24);
           rctx.fillStyle = `rgb(${roughVal},${roughVal},${roughVal})`;
           rctx.fillRect(x, y, size * 0.5, plankH);
 
-          // Fine wood grain fibers
-          for (let g = 0; g < 26; g++) {
-            const gy = y + (g / 26) * plankH + (Math.sin(g * 4.1 + row) * 2);
+          // Rich organic wood grain fibers
+          for (let g = 0; g < 34; g++) {
+            const gy = y + (g / 34) * plankH + (Math.sin(g * 3.7 + row) * 1.8);
             ctx.strokeStyle = dark
-              ? `rgba(12, 8, 5, ${0.06 + (g % 3) * 0.025})`
-              : `rgba(110, 82, 52, ${0.05 + (g % 3) * 0.02})`;
-            ctx.lineWidth = 1.2;
+              ? `rgba(10, 6, 4, ${0.10 + (g % 3) * 0.03})`
+              : `rgba(102, 68, 36, ${0.09 + (g % 3) * 0.03})`;
+            ctx.lineWidth = 1.4;
             ctx.beginPath();
             ctx.moveTo(x, gy);
-            ctx.bezierCurveTo(x + size * 0.16, gy + 2, x + size * 0.34, gy - 2, x + size * 0.5, gy);
+            ctx.bezierCurveTo(x + size * 0.16, gy + 2.2, x + size * 0.34, gy - 2.2, x + size * 0.5, gy);
             ctx.stroke();
           }
 
-          // Clean micro-bevel plank seams
-          ctx.strokeStyle = dark ? 'rgba(8,6,5,0.55)' : 'rgba(95,76,56,0.30)';
+          // Micro-bevel plank joints
+          ctx.strokeStyle = dark ? 'rgba(6,4,3,0.65)' : 'rgba(82,58,34,0.34)';
           ctx.lineWidth = 2;
           ctx.strokeRect(x + 0.5, y + 0.5, size * 0.5 - 1, plankH - 1);
         }
@@ -623,12 +633,12 @@
       const map = new THREE.CanvasTexture(cDiff);
       map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(3.2, 3.2);
+      map.repeat.set(3.4, 3.4);
       map.anisotropy = 8;
 
       const roughnessMap = new THREE.CanvasTexture(cRough);
       roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-      roughnessMap.repeat.set(3.2, 3.2);
+      roughnessMap.repeat.set(3.4, 3.4);
       return { map, roughnessMap };
     }
 
@@ -637,17 +647,16 @@
       const c = document.createElement('canvas');
       c.width = c.height = size;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#ddd6ca';
+      // Warm honed sandstone-beige (balanced under bright alpine HDRI so veining & shadows read cleanly)
+      ctx.fillStyle = '#ae9d87';
       ctx.fillRect(0, 0, size, size);
 
-      // Subtle mineral travertine veins
-      for (let i = 0; i < 160; i++) {
-        const y = (i / 160) * size;
-        ctx.fillStyle = i % 3 === 0 ? 'rgba(182,171,155,0.16)' : 'rgba(245,241,234,0.18)';
-        ctx.fillRect(0, y, size, 3 + (i % 5));
+      for (let i = 0; i < 220; i++) {
+        const y = (i / 220) * size;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(138,122,102,0.16)' : 'rgba(222,211,196,0.18)';
+        ctx.fillRect(0, y, size, 2 + (i % 6));
       }
-      // Large-format 2x2 luxury stone slab joints (2mm)
-      ctx.strokeStyle = 'rgba(135, 126, 114, 0.32)';
+      ctx.strokeStyle = 'rgba(105, 93, 79, 0.34)';
       ctx.lineWidth = 2;
       ctx.strokeRect(1, 1, size / 2 - 2, size / 2 - 2);
       ctx.strokeRect(size / 2 + 1, 1, size / 2 - 2, size / 2 - 2);
@@ -657,33 +666,40 @@
       const map = new THREE.CanvasTexture(c);
       map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(3.5, 3.5);
+      map.repeat.set(3.6, 3.6);
       map.anisotropy = 8;
       return { map };
     }
 
-    function makeMineralWallTexture(baseHex, grainAlpha = 0.04) {
+    function makeMineralWallTexture(baseHex, variance = 6) {
+      // Fine-grained Venetian limewash micro-plaster (no repeating circular spots)
       const size = 512;
       const c = document.createElement('canvas');
       c.width = c.height = size;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = baseHex;
-      ctx.fillRect(0, 0, size, size);
-      for (let i = 0; i < 900; i++) {
-        const x = (Math.sin(i * 12.9898) * 0.5 + 0.5) * size;
-        const y = (Math.sin(i * 78.233) * 0.5 + 0.5) * size;
-        const r = 10 + (i % 34);
-        ctx.fillStyle = i % 2 === 0
-          ? `rgba(255,255,255,${grainAlpha})`
-          : `rgba(80,72,62,${grainAlpha})`;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
+      const base = new THREE.Color(baseHex);
+      const r0 = Math.round(base.r * 255);
+      const g0 = Math.round(base.g * 255);
+      const b0 = Math.round(base.b * 255);
+      const img = ctx.createImageData(size, size);
+      const d = img.data;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const i = (y * size + x) * 4;
+          const wave = Math.sin(x * 0.024 + Math.cos(y * 0.018) * 1.4) * (variance * 0.45);
+          const grain = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453 % 1 - 0.5) * variance;
+          const delta = wave + grain;
+          d[i] = Math.max(0, Math.min(255, r0 + delta));
+          d[i + 1] = Math.max(0, Math.min(255, g0 + delta));
+          d[i + 2] = Math.max(0, Math.min(255, b0 + delta));
+          d[i + 3] = 255;
+        }
       }
+      ctx.putImageData(img, 0, 0);
       const map = new THREE.CanvasTexture(c);
       map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(2, 2);
+      map.repeat.set(1.5, 1.5);
       return map;
     }
 
@@ -711,12 +727,11 @@
       return tex;
     }
 
-    // --- Architectural Lighting ---
+    // --- Architectural & Portrait Lighting (lifted eye-fill & hair separation) ---
     const lightsGroup = new THREE.Group();
     scene.add(lightsGroup);
 
-    // Primary daylight entering from the large panoramic window + soft angled studio fill
-    const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.55);
+    const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.35);
     keyLight.position.set(2.3, 3.3, 2.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -731,12 +746,20 @@
     keyLight.shadow.blurSamples = 20;
     lightsGroup.add(keyLight);
 
-    const windowRimLight = new THREE.DirectionalLight(0xeef5ff, 0.95);
-    windowRimLight.position.set(-1.4, 2.5, -3.2);
+    // Gentle shadow-side frontal bounce light (lifts eye sockets & right cheek without flattening portrait modeling)
+    const eyeFillLight = new THREE.DirectionalLight(0xf6f2ec, 0.72);
+    eyeFillLight.position.set(-2.1, 2.0, 2.8);
+    lightsGroup.add(eyeFillLight);
+
+    const windowRimLight = new THREE.DirectionalLight(0xeef5ff, 1.05);
+    windowRimLight.position.set(-1.2, 2.7, -3.0);
     lightsGroup.add(windowRimLight);
 
-    const warmInteriorFill = new THREE.PointLight(0xffdfba, 2.2, 8, 2);
-    warmInteriorFill.position.set(2.2, 2.6, 1.0);
+    const bounceHemi = new THREE.HemisphereLight(0xf9f5ee, 0x7b6a58, 0.42);
+    lightsGroup.add(bounceHemi);
+
+    const warmInteriorFill = new THREE.PointLight(0xffdfba, 2.4, 7, 2);
+    warmInteriorFill.position.set(2.25, 1.35, -2.75);
     lightsGroup.add(warmInteriorFill);
 
     // Soft ambient-occlusion contact disk directly under shoes
@@ -794,7 +817,7 @@
       let floorMat;
       if (isTravertine) {
         const { map } = makeTravertineTextures();
-        floorMat = new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0.04 });
+        floorMat = new THREE.MeshStandardMaterial({ map, roughness: 0.62, metalness: 0.02 });
       } else {
         const { map, roughnessMap } = makeOakParquetTextures(isDark);
         floorMat = new THREE.MeshStandardMaterial({ map, roughnessMap, roughness: 0.52, metalness: 0.04 });
@@ -805,19 +828,18 @@
       floor.receiveShadow = true;
       roomGroup.add(floor);
 
-      // 2. Mineral Plaster Walls & Matte Ceiling
-      const wallHex = isDark ? '#272625' : (isTravertine ? '#e7e1d7' : '#efebe3');
+      // 2. Fine Venetian Mineral Plaster Walls & Matte Ceiling
+      const wallHex = isDark ? '#252423' : (isTravertine ? '#dfd7cb' : '#eae4da');
       const wallMat = new THREE.MeshStandardMaterial({
-        map: makeMineralWallTexture(wallHex, isDark ? 0.03 : 0.035),
-        roughness: 0.88,
-        metalness: 0.02,
+        map: makeMineralWallTexture(wallHex, isDark ? 4 : 5),
+        roughness: 0.90,
+        metalness: 0.01,
       });
       const ceilingMat = new THREE.MeshStandardMaterial({
-        color: isDark ? 0x1e1d1c : 0xf4f1ec,
-        roughness: 0.92,
+        color: isDark ? 0x1d1c1b : 0xf2eee7,
+        roughness: 0.94,
       });
 
-      // Ceiling + recessed warm architectural LED cove strip near back window
       const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), ceilingMat);
       ceiling.rotation.x = Math.PI / 2;
       ceiling.position.set(0, roomH, centerZ);
@@ -830,7 +852,6 @@
       ledStrip.position.set(0, roomH - 0.02, backZ + 0.16);
       roomGroup.add(ledStrip);
 
-      // Left, Right & Front enclosing walls (so HDRI is NEVER visible except through the panoramic window!)
       const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(roomD, roomH), wallMat);
       leftWall.rotation.y = Math.PI / 2;
       leftWall.position.set(-roomW / 2, roomH / 2, centerZ);
@@ -848,47 +869,45 @@
       frontWall.position.set(0, roomH / 2, frontZ);
       roomGroup.add(frontWall);
 
-      // 3. Back Wall with Floor-to-Ceiling Panoramic Window Opening (left-to-center: x from -2.35 to +1.15)
-      // Right solid architectural pier (x: +1.15 to +3.20 -> width 2.05) — holds console & minimalist framed art!
-      const rightPier = new THREE.Mesh(new THREE.BoxGeometry(2.05, roomH, 0.24), wallMat);
-      rightPier.position.set(2.175, roomH / 2, backZ);
+      // 3. Back Wall with UNINTERRUPTED Panoramic Glass Bay (no center mullion cutting behind Laurent's head!)
+      // Window opening: x from -2.45 to +1.25 (3.70m uninterrupted panoramic bay)
+      const rightPier = new THREE.Mesh(new THREE.BoxGeometry(1.95, roomH, 0.24), wallMat);
+      rightPier.position.set(2.225, roomH / 2, backZ);
       rightPier.receiveShadow = true;
       roomGroup.add(rightPier);
 
-      // Left solid pier (x: -3.20 to -2.35 -> width 0.85)
-      const leftPier = new THREE.Mesh(new THREE.BoxGeometry(0.85, roomH, 0.24), wallMat);
-      leftPier.position.set(-2.775, roomH / 2, backZ);
+      const leftPier = new THREE.Mesh(new THREE.BoxGeometry(0.75, roomH, 0.24), wallMat);
+      leftPier.position.set(-2.825, roomH / 2, backZ);
       roomGroup.add(leftPier);
 
-      // Header lintel above window (y: 2.86 to 3.15)
-      const header = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.30, 0.24), wallMat);
+      const header = new THREE.Mesh(new THREE.BoxGeometry(3.70, 0.30, 0.24), wallMat);
       header.position.set(-0.60, roomH - 0.15, backZ);
       roomGroup.add(header);
 
-      // Ultra-slim matte black architectural aluminum window mullions
+      // Ultra-slim matte black aluminum perimeter frame ONLY (no central vertical pole behind subject!)
       const aluMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.38, metalness: 0.72 });
-      for (const mx of [-2.35, -0.60, 1.15]) {
+      for (const mx of [-2.45, 1.25]) {
         const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.045, 2.88, 0.09), aluMat);
         mullion.position.set(mx, 1.44, backZ);
         roomGroup.add(mullion);
       }
-      const topRail = new THREE.Mesh(new THREE.BoxGeometry(3.54, 0.045, 0.09), aluMat);
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(3.74, 0.045, 0.09), aluMat);
       topRail.position.set(-0.60, 2.85, backZ);
       roomGroup.add(topRail);
-      const bottomTrack = new THREE.Mesh(new THREE.BoxGeometry(3.54, 0.025, 0.10), aluMat);
+      const bottomTrack = new THREE.Mesh(new THREE.BoxGeometry(3.74, 0.025, 0.10), aluMat);
       bottomTrack.position.set(-0.60, 0.012, backZ);
       roomGroup.add(bottomTrack);
 
-      // Subtle exterior luxury terrace slab + glass balustrade visible outside the window
-      const terraceMat = new THREE.MeshStandardMaterial({ color: 0xd6d0c6, roughness: 0.75 });
-      const terrace = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.12, 2.4), terraceMat);
+      // Exterior honed dark-slate terrace slab + glass balustrade
+      const terraceMat = new THREE.MeshStandardMaterial({ color: 0x73716c, roughness: 0.80 });
+      const terrace = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.12, 2.4), terraceMat);
       terrace.position.set(-0.6, -0.06, backZ - 1.3);
       roomGroup.add(terrace);
 
       const glassMat = new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.14,
         roughness: 0.08,
         metalness: 0.1,
       });
@@ -899,71 +918,92 @@
       railTop.position.set(-0.6, 1.04, backZ - 2.35);
       roomGroup.add(railTop);
 
-      // Sheer white linen floor-to-ceiling curtain softly framing the left edge of the window
+      // Organic flowing sheer white linen drapery framing the far-left window edge
+      const curtainGeo = new THREE.PlaneGeometry(0.95, 2.98, 40, 12);
+      const cPos = curtainGeo.attributes.position;
+      for (let i = 0; i < cPos.count; i++) {
+        const u = (cPos.getX(i) + 0.475) / 0.95;
+        const v = (cPos.getY(i) + 1.49) / 2.98;
+        const fold = Math.sin(u * Math.PI * 5.2) * 0.055 + Math.sin(u * Math.PI * 11.0 + v * 1.2) * 0.018;
+        const drape = (1 - v) * 0.04 * Math.sin(u * Math.PI * 2.0);
+        cPos.setZ(i, fold + drape);
+      }
+      curtainGeo.computeVertexNormals();
       const curtainMat = new THREE.MeshStandardMaterial({
-        color: isDark ? 0xaba59b : 0xf6f3ee,
+        color: isDark ? 0x9b958c : 0xf7f4ef,
         roughness: 0.95,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
       });
-      for (let i = 0; i < 6; i++) {
-        const pleat = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 2.95, 16), curtainMat);
-        pleat.position.set(-2.36 + i * 0.075, 1.48, backZ + 0.18 + (i % 2) * 0.02);
-        roomGroup.add(pleat);
-      }
+      const curtain = new THREE.Mesh(curtainGeo, curtainMat);
+      curtain.position.set(-2.32, 1.49, backZ + 0.22);
+      roomGroup.add(curtain);
 
-      // 4. Minimalist Luxury Credenza / Travertine Console + Framed Architectural Canvas on right pier
+      // 4. Floating Architectural Travertine & Walnut Credenza + Lathe Ceramic Vessel + Warm Brass Lamp
+      const credenzaWood = new THREE.MeshStandardMaterial({
+        color: isDark ? 0x2f251e : 0x5c4634,
+        roughness: 0.55,
+        metalness: 0.05,
+      });
       const stoneMat = new THREE.MeshStandardMaterial({
-        color: isDark ? 0x3b3834 : 0xdcd5c9,
-        roughness: 0.45,
+        color: isDark ? 0x45413c : 0xd5ccbf,
+        roughness: 0.42,
         metalness: 0.04,
       });
-      const consoleTop = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.07, 0.44), stoneMat);
-      consoleTop.position.set(2.12, 0.76, backZ + 0.36);
-      consoleTop.castShadow = true;
-      consoleTop.receiveShadow = true;
-      roomGroup.add(consoleTop);
+      // Floating credenza body (shifted neatly inside right pier)
+      const credenzaBody = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.34, 0.42), credenzaWood);
+      credenzaBody.position.set(2.05, 0.54, backZ + 0.34);
+      credenzaBody.castShadow = true;
+      credenzaBody.receiveShadow = true;
+      roomGroup.add(credenzaBody);
+      // Honed travertine top slab
+      const credenzaTop = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.045, 0.44), stoneMat);
+      credenzaTop.position.set(2.05, 0.73, backZ + 0.34);
+      credenzaTop.receiveShadow = true;
+      roomGroup.add(credenzaTop);
 
-      for (const lx of [1.56, 2.68]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.73, 24), stoneMat);
-        leg.position.set(lx, 0.365, backZ + 0.36);
-        leg.castShadow = true;
-        roomGroup.add(leg);
-      }
-
-      // Sculptural ceramic vessel + warm brushed-brass designer lamp on console
-      const vaseMat = new THREE.MeshStandardMaterial({ color: isDark ? 0xcfc7bc : 0x3b3835, roughness: 0.65 });
-      const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.095, 0.28, 24), vaseMat);
-      vase.position.set(1.68, 0.935, backZ + 0.36);
+      // Sculptural curved ceramic vessel (LatheGeometry)
+      const vasePts = [
+        new THREE.Vector2(0.0, 0.0),
+        new THREE.Vector2(0.065, 0.0),
+        new THREE.Vector2(0.105, 0.09),
+        new THREE.Vector2(0.095, 0.20),
+        new THREE.Vector2(0.048, 0.29),
+        new THREE.Vector2(0.056, 0.32),
+      ];
+      const vaseMat = new THREE.MeshStandardMaterial({ color: isDark ? 0xd2c9bc : 0x3b3835, roughness: 0.58 });
+      const vase = new THREE.Mesh(new THREE.LatheGeometry(vasePts, 28), vaseMat);
+      vase.position.set(1.62, 0.752, backZ + 0.34);
       roomGroup.add(vase);
 
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9a56b, roughness: 0.28, metalness: 0.85 });
-      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.24, 24), brassMat);
-      lampBase.position.set(2.56, 0.915, backZ + 0.36);
+      // Brushed-brass sculptural globe lamp (emitting soft warm glow via warmInteriorFill)
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9a56b, roughness: 0.26, metalness: 0.86 });
+      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.072, 0.22, 24), brassMat);
+      lampBase.position.set(2.44, 0.86, backZ + 0.34);
       roomGroup.add(lampBase);
       const lampGlobe = new THREE.Mesh(
-        new THREE.SphereGeometry(0.095, 24, 24),
+        new THREE.SphereGeometry(0.092, 24, 24),
         new THREE.MeshBasicMaterial({ color: 0xffe8c6 })
       );
-      lampGlobe.position.set(2.56, 1.11, backZ + 0.36);
+      lampGlobe.position.set(2.44, 1.05, backZ + 0.34);
       roomGroup.add(lampGlobe);
 
-      // Minimalist framed architectural art on the right pier
-      const frameOak = new THREE.MeshStandardMaterial({ color: isDark ? 0x1b1918 : 0x8f7354, roughness: 0.55 });
-      const artFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.22, 0.035), frameOak);
-      artFrame.position.set(2.12, 1.82, backZ + 0.14);
+      // Minimalist framed architectural art centered above credenza
+      const frameOak = new THREE.MeshStandardMaterial({ color: isDark ? 0x1b1918 : 0x7f6549, roughness: 0.55 });
+      const artFrame = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.18, 0.035), frameOak);
+      artFrame.position.set(2.05, 1.84, backZ + 0.14);
       roomGroup.add(artFrame);
       const artCanvas = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.84, 1.14),
+        new THREE.PlaneGeometry(0.80, 1.10),
         new THREE.MeshStandardMaterial({ map: makeAbstractArtTexture(isDark), roughness: 0.85 })
       );
-      artCanvas.position.set(2.12, 1.82, backZ + 0.16);
+      artCanvas.position.set(2.05, 1.84, backZ + 0.16);
       roomGroup.add(artCanvas);
 
-      // Recessed dark skirting along right pier & side walls
       const skirtMat = new THREE.MeshStandardMaterial({ color: 0x1e1d1c, roughness: 0.7 });
-      const skirtBack = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.04, 0.02), skirtMat);
-      skirtBack.position.set(2.175, 0.02, backZ + 0.125);
+      const skirtBack = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.04, 0.02), skirtMat);
+      skirtBack.position.set(2.225, 0.02, backZ + 0.125);
       roomGroup.add(skirtBack);
     }
 
@@ -1191,8 +1231,8 @@
       } else if (shot === 'full') {
         focalSlider.value = '50';
         fstopSlider.value = '3.2';
-        camera.position.set(0.32, h * 0.56, 3.85);
-        controls.target.set(0, h * 0.52, 0);
+        camera.position.set(0.32, h * 0.49, 4.25);
+        controls.target.set(0, h * 0.44, 0);
       }
       customFocusPoint = null;
       focusOffsetSlider.value = '0';
