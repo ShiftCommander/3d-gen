@@ -334,6 +334,8 @@ def project_single_view(
     acc_w: np.ndarray,
     max_w: np.ndarray,
     min_iou: float = 0.72,
+    nz_min: float = 0.24,
+    nz_max: float = 0.66,
 ) -> dict:
     src_img = Image.open(source_path)
     src_mask = extract_foreground_mask(src_img)
@@ -373,7 +375,7 @@ def project_single_view(
     vy0, vy1, vy2 = v_px[faces[:, 0]], v_px[faces[:, 1]], v_px[faces[:, 2]]
     nz = n_cam[:, 2]
 
-    tri_front = (nz[faces[:, 0]] > 0.12) | (nz[faces[:, 1]] > 0.12) | (nz[faces[:, 2]] > 0.12)
+    tri_front = (nz[faces[:, 0]] > nz_min - 0.1) | (nz[faces[:, 1]] > nz_min - 0.1) | (nz[faces[:, 2]] > nz_min - 0.1)
     denom = (vy1 - vy2) * (ux0 - ux2) + (ux2 - ux1) * (vy0 - vy2)
     valid = tri_front & (np.abs(denom) > 1e-6)
 
@@ -401,7 +403,7 @@ def project_single_view(
         s_z = w0 * z[f0] + w1 * z[f1] + w2 * z[f2]
         s_nz = w0 * nz[f0] + w1 * nz[f1] + w2 * nz[f2]
 
-        in_img = (s_px >= 0) & (s_px < src_w - 1) & (s_py >= 0) & (s_py < src_h - 1) & (s_nz > 0.22)
+        in_img = (s_px >= 0) & (s_px < src_w - 1) & (s_py >= 0) & (s_py < src_h - 1) & (s_nz > nz_min)
         if not np.any(in_img):
             return
         iy, ix = iy[in_img], ix[in_img]
@@ -416,7 +418,7 @@ def project_single_view(
         s_px, s_py, s_nz = s_px[vis], s_py[vis], s_nz[vis]
 
         a = sample_bilinear(src_alpha, s_px, s_py)
-        weight = smoothstep(0.24, 0.66, s_nz) * a
+        weight = smoothstep(nz_min, nz_max, s_nz) * a
         keep = weight > 0.02
         if not np.any(keep):
             return
@@ -545,15 +547,19 @@ def reproject_hd_onto_glb(
 
     views_report = {}
     views_report["front"] = project_single_view(
-        verts, faces, uv, normals, source_path, (0.0,), tex_size, 1.35, acc_rgb, acc_w, max_w, min_iou=0.65
+        verts, faces, uv, normals, source_path, (0.0,), tex_size, 2.4, acc_rgb, acc_w, max_w,
+        min_iou=0.65, nz_min=0.22, nz_max=0.62
     )
     if left_path and left_path.exists():
+        # Strict side-profile angle so left.png enhances ear/side-hair without ghosting onto 3/4 eye/temple or sleeve
         views_report["left"] = project_single_view(
-            verts, faces, uv, normals, left_path, (90.0, -90.0), tex_size, 0.90, acc_rgb, acc_w, max_w, min_iou=0.72
+            verts, faces, uv, normals, left_path, (90.0, -90.0), tex_size, 0.70, acc_rgb, acc_w, max_w,
+            min_iou=0.72, nz_min=0.58, nz_max=0.86
         )
     if back_path and back_path.exists():
         views_report["back"] = project_single_view(
-            verts, faces, uv, normals, back_path, (180.0,), tex_size, 0.95, acc_rgb, acc_w, max_w, min_iou=0.72
+            verts, faces, uv, normals, back_path, (180.0,), tex_size, 0.90, acc_rgb, acc_w, max_w,
+            min_iou=0.72, nz_min=0.45, nz_max=0.78
         )
 
     valid_proj = acc_w > 1e-4

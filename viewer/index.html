@@ -638,6 +638,7 @@
       map.anisotropy = 8;
 
       const roughnessMap = new THREE.CanvasTexture(cRough);
+      roughnessMap.colorSpace = THREE.NoColorSpace;
       roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
       roughnessMap.repeat.set(3.4, 3.4);
       return { map, roughnessMap };
@@ -747,8 +748,8 @@
     keyLight.shadow.blurSamples = 20;
     lightsGroup.add(keyLight);
 
-    // Gentle shadow-side frontal bounce light (lifts eye sockets & right cheek without flattening portrait modeling)
-    const eyeFillLight = new THREE.DirectionalLight(0xf6f2ec, 0.72);
+    // Soft cool fill on the shadow cheek (contrasts naturally with warm key, per build-3d-character-selector)
+    const eyeFillLight = new THREE.DirectionalLight(0xdce8f7, 0.68);
     eyeFillLight.position.set(-2.1, 2.0, 2.8);
     lightsGroup.add(eyeFillLight);
 
@@ -1245,6 +1246,16 @@
       });
     }
 
+    const _focusCamSpace = new THREE.Vector3();
+    function computeCameraPlaneFocus(targetVec, offsetM) {
+      // Camera-space forward axis Z depth (control-camera-lenses: avoids behind-subject error on off-center / 3/4 shots)
+      camera.updateMatrixWorld();
+      _focusCamSpace.copy(targetVec).applyMatrix4(camera.matrixWorldInverse);
+      const planeZ = -_focusCamSpace.z;
+      const fallback = camera.position.distanceTo(targetVec);
+      return Math.max(0.35, (planeZ > 0.1 ? planeZ : fallback) + offsetM);
+    }
+
     function updateOptics() {
       const focalMm = Number(focalSlider.value);
       const fStop = Number(fstopSlider.value);
@@ -1255,7 +1266,7 @@
       renderer.toneMappingExposure = exposure;
 
       const focusTarget = customFocusPoint || controls.target;
-      const dist = Math.max(0.35, camera.position.distanceTo(focusTarget) + offsetM);
+      const dist = computeCameraPlaneFocus(focusTarget, offsetM);
       const dofFactor = (focalMm / 70) * (2.8 / fStop);
 
       if (dofToggle.checked) {
@@ -1519,9 +1530,10 @@
       lastRenderTime = now;
 
       const moved = controls.update();
+      if (document.hidden) return;
       if (dofToggle.checked) {
         const target = customFocusPoint || controls.target;
-        const dist = Math.max(0.35, camera.position.distanceTo(target) + Number(focusOffsetSlider.value));
+        const dist = computeCameraPlaneFocus(target, Number(focusOffsetSlider.value));
         bokehPass.uniforms['focus'].value = dist;
         focusDistLabel.textContent = `${customFocusPoint ? 'MF' : 'AF'} ${dist.toFixed(2)} m`;
       }
@@ -1530,6 +1542,10 @@
         rafId = requestAnimationFrame(renderFrame);
       }
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) requestRender();
+    });
 
     controls.addEventListener('start', () => { isInteracting = true; requestRender(); });
     controls.addEventListener('change', () => requestRender());
