@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "skills": {
+    "3d-sky-background": {
+      "source": "MengTo/Skills",
+      "commit": "a207db3baf42c07aa13323ee6830da1081da4a24",
+      "sourceType": "github",
+      "skillPath": "agent-skills/3d/3d-sky-background/SKILL.md",
+      "computedHash": "4766a4570108bae4985513ca837d45bbcab1feb7a78b405db2f0b1355813cc4a",
+      "installMode": "copy"
+    },
+    "3d-sky-rays": {
+      "source": "MengTo/Skills",
+      "commit": "a207db3baf42c07aa13323ee6830da1081da4a24",
+      "sourceType": "github",
+      "skillPath": "agent-skills/3d/3d-sky-rays/SKILL.md",
+      "computedHash": "4ca173cb2c8e1f14c2ed4860494c92c70788731edc4eefc83a793679dbaa26b4",
+      "installMode": "copy"
+    },
+    "3d-wood-lighting-scorecard": {
+      "source": "MengTo/Skills",
+      "commit": "a207db3baf42c07aa13323ee6830da1081da4a24",
+      "sourceType": "github",
+      "skillPath": "agent-skills/3d/3d-wood-lighting-scorecard/SKILL.md",
+      "computedHash": "e0655b25c382b5ccb206802f6a2244fb9681524237b8c207fd65740f74e7cdd5",
+      "installMode": "copy"
+    },
+    "light-a-threejs-workspace": {
+      "source": "MengTo/Skills",
+      "commit": "a207db3baf42c07aa13323ee6830da1081da4a24",
+      "sourceType": "github",
+      "skillPath": "agent-skills/3d/light-a-threejs-workspace/SKILL.md",
+      "computedHash": "ce6e6a685331ae825c91d493d7495a4c33aea6af5d2bb2dd2e5382c0c5fa7302",
+      "installMode": "copy"
+    },
+    "threejs-lighting": {
+      "source": "sickn33/agentic-awesome-skills",
+      "commit": "e4dcf3977b6d1e18a2539f630bd82c2433d283e2",
+      "sourceType": "github",
+      "skillPath": "skills/threejs-lighting/SKILL.md",
+      "computedHash": "a9121f5291c08d0096f74ccc076c3723e3d5a01a907615a155566b443e41c81e",
+      "installMode": "copy"
+    }
+  }
+}
