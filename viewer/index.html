@@ -549,7 +549,7 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
 
@@ -647,7 +647,7 @@
     controls.maxPolarAngle = Math.PI * 0.51;
     controls.minPolarAngle = Math.PI * 0.18;
     controls.minDistance = 0.45;
-    controls.maxDistance = 4.6;
+    controls.maxDistance = 6.2;
 
     // --- Post-processing: Real Progressive Optical Bokeh (z-buffer of the luxury interior!) ---
     const composer = new EffectComposer(renderer);
@@ -1145,22 +1145,6 @@
       return tex;
     }
 
-    function makeSoftContactPoolTexture(alphaPeak = 0.55) {
-      const c = document.createElement('canvas');
-      c.width = c.height = 256;
-      const ctx = c.getContext('2d');
-      const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
-      g.addColorStop(0, `rgba(10, 8, 6, ${alphaPeak})`);
-      g.addColorStop(0.42, `rgba(10, 8, 6, ${alphaPeak * 0.42})`);
-      g.addColorStop(0.78, `rgba(10, 8, 6, ${alphaPeak * 0.10})`);
-      g.addColorStop(1, 'rgba(10, 8, 6, 0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 256, 256);
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    }
-
     // --- Physically Aligned Dual-Window Natural Daylight Rig (5 installed skills applied to the letter!) ---
     // 1. 3d-wood-lighting-scorecard: windows, key sun, shafts & PMREM cards strictly on the SAME line (-X & -Z bays)
     // 2. threejs-lighting: true physical RectAreaLights inside both glass openings (soft architectural wrap!)
@@ -1183,19 +1167,19 @@
 
     // Shadow-casting natural sunlight entering strictly through the LEFT panoramic window toward the subject
     const keyLight = new THREE.DirectionalLight(0xfff8ef, 1.65);
-    keyLight.position.set(-4.8, 3.15, 1.55);
+    keyLight.position.set(-5.4, 2.55, 1.35);
     keyLight.target.position.set(0.0, 1.0, 0.0);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 0.5;
-    keyLight.shadow.camera.far = 14.0;
-    keyLight.shadow.camera.left = -2.8;
-    keyLight.shadow.camera.right = 2.8;
-    keyLight.shadow.camera.top = 3.2;
-    keyLight.shadow.camera.bottom = -0.5;
-    keyLight.shadow.normalBias = 0.008;
-    keyLight.shadow.bias = -0.00025;
-    keyLight.shadow.radius = 4.2;
+    keyLight.shadow.camera.far = 16.0;
+    keyLight.shadow.camera.left = -5.6;
+    keyLight.shadow.camera.right = 5.6;
+    keyLight.shadow.camera.top = 4.2;
+    keyLight.shadow.camera.bottom = -2.4;
+    keyLight.shadow.normalBias = 0.014;
+    keyLight.shadow.bias = -0.0003;
+    keyLight.shadow.radius = 5.2;
     lightsGroup.add(keyLight, keyLight.target);
 
     // Whisper-soft bounce reflected off the opposite limewash wall (+X/+Z): keeps shaded flank alive, NEVER competes with windows!
@@ -1305,30 +1289,13 @@
       }
     }
 
-    // Grounded dual-layer contact shadow directly under both loafers (3d-wood-lighting-scorecard: contact pool removes floating look)
-    const contactShadowGroup = new THREE.Group();
-    const broadContactTex = makeSoftContactPoolTexture(0.36);
-    const broadContact = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.05, 0.95),
-      new THREE.MeshBasicMaterial({ map: broadContactTex, transparent: true, depthWrite: false })
-    );
-    broadContact.rotation.x = -Math.PI / 2;
-    broadContact.position.y = 0.0014;
-    contactShadowGroup.add(broadContact);
-
-    const soleContactTex = makeSoftContactPoolTexture(0.68);
-    const soleContactMat = new THREE.MeshBasicMaterial({ map: soleContactTex, transparent: true, depthWrite: false });
-    for (const sx of [-0.095, 0.095]) {
-      const sole = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.36), soleContactMat);
-      sole.rotation.x = -Math.PI / 2;
-      sole.position.set(sx, 0.0018, 0.02);
-      contactShadowGroup.add(sole);
-    }
-    scene.add(contactShadowGroup);
-
     // --- True Luxury New-Build Swiss Apartment Architecture (HDRI visible ONLY through window!) ---
     const roomGroup = new THREE.Group();
     scene.add(roomGroup);
+
+    const stagingGroup = new THREE.Group();
+    scene.add(stagingGroup);
+    let stagingLoaded = false;
 
     function clearGroup(group) {
       while (group.children.length) {
@@ -1404,14 +1371,17 @@
         envMapIntensity: 0.18,
       });
 
-      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), ceilingMat);
-      ceiling.rotation.x = Math.PI / 2;
-      ceiling.position.set(0, roomH, centerZ);
+      // Solid structural ceiling slab so sunlight never leaks through the roof onto interior walls or shelving
+      const ceiling = new THREE.Mesh(new THREE.BoxGeometry(roomW + 0.6, 0.24, roomD + 0.6), ceilingMat);
+      ceiling.position.set(0, roomH + 0.12, centerZ);
+      ceiling.castShadow = true;
+      ceiling.receiveShadow = true;
       roomGroup.add(ceiling);
 
       // Recessed architectural ceiling cove lip (indirect LED wash lit ONLY at dusk in Attique — zero artificial glare by day!)
       const coveLip = new THREE.Mesh(new RoundedBoxGeometry(roomW - 0.12, 0.07, 0.14, 2, 0.008), ceilingMat);
       coveLip.position.set(0, roomH - 0.035, backZ + 0.34);
+      coveLip.castShadow = true;
       roomGroup.add(coveLip);
       if (isDark) {
         const ledStrip = new THREE.Mesh(
@@ -1426,16 +1396,19 @@
       // Rear-left corner pier (z: -3.35 .. -2.25)
       const leftWallRear = new THREE.Mesh(new RoundedBoxGeometry(0.28, roomH, 1.12, 2, 0.006), wallMat);
       leftWallRear.position.set(-roomW / 2, roomH / 2, -2.80);
+      leftWallRear.castShadow = true;
       leftWallRear.receiveShadow = true;
       roomGroup.add(leftWallRear);
       // Front-left solid pier (z: +1.75 .. +4.60)
       const leftWallFront = new THREE.Mesh(new RoundedBoxGeometry(0.28, roomH, 2.86, 2, 0.006), wallMat);
       leftWallFront.position.set(-roomW / 2, roomH / 2, 3.18);
+      leftWallFront.castShadow = true;
       leftWallFront.receiveShadow = true;
       roomGroup.add(leftWallFront);
       // Left window header (z: -2.25 .. +1.75, y: 2.85 .. 3.15)
       const leftHeader = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.30, 4.02, 2, 0.006), wallMat);
       leftHeader.position.set(-roomW / 2, roomH - 0.15, -0.25);
+      leftHeader.castShadow = true;
       roomGroup.add(leftHeader);
 
       const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(roomD, roomH), wallMat);
@@ -1469,6 +1442,7 @@
         slatDummy.updateMatrix();
         slatInst.setMatrixAt(i, slatDummy.matrix);
       }
+      slatInst.castShadow = true;
       slatInst.receiveShadow = true;
       roomGroup.add(slatInst);
 
@@ -1535,16 +1509,19 @@
       // 3. Back Wall with UNINTERRUPTED Panoramic Glass Bay & real 0.28m architectural reveal depth
       const rightPier = new THREE.Mesh(new RoundedBoxGeometry(1.95, roomH, 0.28, 2, 0.006), wallMat);
       rightPier.position.set(2.225, roomH / 2, backZ);
+      rightPier.castShadow = true;
       rightPier.receiveShadow = true;
       roomGroup.add(rightPier);
 
       const leftPier = new THREE.Mesh(new RoundedBoxGeometry(0.75, roomH, 0.28, 2, 0.006), wallMat);
       leftPier.position.set(-2.825, roomH / 2, backZ);
+      leftPier.castShadow = true;
       leftPier.receiveShadow = true;
       roomGroup.add(leftPier);
 
       const header = new THREE.Mesh(new RoundedBoxGeometry(3.70, 0.30, 0.28, 2, 0.006), wallMat);
       header.position.set(-0.60, roomH - 0.15, backZ);
+      header.castShadow = true;
       roomGroup.add(header);
 
       // Ultra-slim matte dark-bronze anodized aluminum perimeter frame ONLY
@@ -1663,14 +1640,8 @@
       });
       const curtain = new THREE.Mesh(curtainGeo, curtainMat);
       curtain.position.set(-2.34, 1.525, backZ + 0.24);
+      curtain.castShadow = false;
       roomGroup.add(curtain);
-      const curtainAo = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.15, 0.42),
-        new THREE.MeshBasicMaterial({ map: makeSoftContactPoolTexture(0.20), transparent: true, depthWrite: false })
-      );
-      curtainAo.rotation.x = -Math.PI / 2;
-      curtainAo.position.set(-2.34, 0.0014, backZ + 0.26);
-      roomGroup.add(curtainAo);
 
       // Matching sheer linen voilage softly diffusing the adjacent LEFT daylight window (tamisée architectural light!)
       const sideCurtainTrack = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.022, 4.10), aluMat);
@@ -1679,14 +1650,8 @@
       const sideCurtain = new THREE.Mesh(curtainGeo, curtainMat);
       sideCurtain.rotation.y = Math.PI / 2;
       sideCurtain.position.set(-roomW / 2 + 0.24, 1.525, 1.38);
+      sideCurtain.castShadow = false;
       roomGroup.add(sideCurtain);
-      const sideCurtainAo = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.42, 1.15),
-        new THREE.MeshBasicMaterial({ map: makeSoftContactPoolTexture(0.18), transparent: true, depthWrite: false })
-      );
-      sideCurtainAo.rotation.x = -Math.PI / 2;
-      sideCurtainAo.position.set(-roomW / 2 + 0.26, 0.0014, 1.38);
-      roomGroup.add(sideCurtainAo);
 
       // 4. Floating Chamfered Walnut & Honed Travertine Credenza + Ceramic Vessel + Opaline Brass Lamp
       // Rounded arris on every architectural board (3d-wood-material rule #9: never razor-sharp CG boxes!)
@@ -1721,48 +1686,6 @@
       credenzaTop.receiveShadow = true;
       roomGroup.add(credenzaTop);
 
-      // Subtle floor AO pool under floating credenza (grounds architectural wall mount)
-      const credenzaAo = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.55, 0.65),
-        new THREE.MeshBasicMaterial({ map: makeSoftContactPoolTexture(0.22), transparent: true, depthWrite: false })
-      );
-      credenzaAo.rotation.x = -Math.PI / 2;
-      credenzaAo.position.set(2.05, 0.0015, backZ + 0.38);
-      roomGroup.add(credenzaAo);
-
-      // Sculptural curved stoneware ceramic vessel (LatheGeometry + grounded contact AO pool!)
-      const vasePts = [
-        new THREE.Vector2(0.0, 0.0),
-        new THREE.Vector2(0.064, 0.0),
-        new THREE.Vector2(0.106, 0.088),
-        new THREE.Vector2(0.096, 0.205),
-        new THREE.Vector2(0.046, 0.292),
-        new THREE.Vector2(0.055, 0.322),
-        new THREE.Vector2(0.047, 0.324),
-        new THREE.Vector2(0.039, 0.285),
-      ];
-      const vaseMat = new THREE.MeshPhysicalMaterial({
-        color: isDark ? 0xd2c9bc : 0x35322f,
-        roughness: 0.62,
-        metalness: 0.0,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.65,
-        envMap: currentEnvMap,
-        envMapIntensity: 0.45,
-      });
-      const vase = new THREE.Mesh(new THREE.LatheGeometry(vasePts, 36), vaseMat);
-      vase.position.set(1.62, 0.754, backZ + 0.35);
-      vase.castShadow = true;
-      vase.receiveShadow = true;
-      roomGroup.add(vase);
-
-      const propAoTex = makeSoftContactPoolTexture(0.44);
-      const propAoMat = new THREE.MeshBasicMaterial({ map: propAoTex, transparent: true, depthWrite: false });
-      const vaseAo = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), propAoMat);
-      vaseAo.rotation.x = -Math.PI / 2;
-      vaseAo.position.set(1.62, 0.7555, backZ + 0.35);
-      roomGroup.add(vaseAo);
-
       // Brushed-brass sculptural frosted-opaline globe lamp (true conductor metalness + warm glowing diffuser)
       const brassMat = new THREE.MeshPhysicalMaterial({
         color: 0xd4b278,
@@ -1779,10 +1702,6 @@
       lampBase.position.set(2.44, 0.875, backZ + 0.35);
       lampBase.castShadow = true;
       roomGroup.add(lampBase);
-      const lampAo = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), propAoMat);
-      lampAo.rotation.x = -Math.PI / 2;
-      lampAo.position.set(2.44, 0.7555, backZ + 0.35);
-      roomGroup.add(lampAo);
 
       const lampGlobe = new THREE.Mesh(
         new THREE.SphereGeometry(0.094, 32, 32),
@@ -1832,7 +1751,7 @@
         envIntensity: 0.92,
         bgIntensity: 1.08,
         exposure: 1.08,
-        sunPos: [-4.8, 3.15, 1.55],
+        sunPos: [-5.4, 2.55, 1.35],
         keyIntensity: 1.65,
         keyColor: 0xfff8ef,       // authentic 5600K clear natural daylight through left panoramic bay
         leftRectColor: 0xfffcf6,
@@ -1854,7 +1773,7 @@
         envIntensity: 1.02,
         bgIntensity: 1.15,
         exposure: 1.12,
-        sunPos: [-4.5, 3.85, 1.35],
+        sunPos: [-5.2, 2.68, 1.25],
         keyIntensity: 1.35,
         keyColor: 0xf6faff,       // crisp bright airy 6200K alpine daylight
         leftRectColor: 0xf8fbff,
@@ -1876,7 +1795,7 @@
         envIntensity: 0.88,
         bgIntensity: 0.96,
         exposure: 1.04,
-        sunPos: [-5.2, 1.95, 1.10],
+        sunPos: [-5.4, 2.05, 1.05],
         keyIntensity: 1.45,
         keyColor: 0xffd2a4,       // low golden-hour sunset sun entering left bay (-X)
         leftRectColor: 0xffd9b3,
@@ -1928,9 +1847,10 @@
       scene.environment = envTex;
       scene.environmentIntensity = cfg.envIntensity;
 
-      // 2. Rebuild room architecture + propagate aligned interior PMREM to room & avatar
+      // 2. Rebuild room architecture + propagate aligned interior PMREM to room, CC0 staging & avatar
       buildLuxuryInterior(name);
       propagateEnvMap(roomGroup, envTex);
+      propagateEnvMap(stagingGroup, envTex);
       propagateEnvMap(avatarRoot, envTex);
 
       // 3. Couple direct lights, RectAreaLight windows, sun shafts & exposure to the exact same preset!
@@ -2071,13 +1991,11 @@
         roughness: srcMat.roughnessMap ? 1.0 : Math.max(0.58, srcMat.roughness ?? 0.72),
         metalness: srcMat.metalnessMap ? 1.0 : Math.min(0.15, srcMat.metalness ?? 0.0),
         ior: 1.44,
-        specularIntensity: 0.68,
-        sheen: 0.32,
-        sheenRoughness: 0.70,
-        sheenColor: new THREE.Color(0xd8cbb8),
+        specularIntensity: 0.56,
+        sheen: 0.0,
         side: srcMat.side ?? THREE.FrontSide,
         envMap: currentEnvMap,
-        envMapIntensity: 0.72,
+        envMapIntensity: 0.68,
       });
 
       for (const tex of [phys.map, phys.normalMap, phys.roughnessMap, phys.metalnessMap, phys.aoMap]) {
@@ -2087,12 +2005,14 @@
         }
       }
 
+      const isHandMat = /hand/i.test(srcMat.name || '');
       const uniforms = {
         uMicroNoise: { value: SHARED_NOISE_TEX },
         uKeyDir: { value: keyLight.position.clone().normalize() },
+        uIsHandMat: { value: isHandMat ? 1.0 : 0.0 },
       };
       phys.userData.avatarUniforms = uniforms;
-      phys.customProgramCacheKey = () => 'avatar_hyperreal_pbr_v1';
+      phys.customProgramCacheKey = () => 'avatar_hyperreal_pbr_v4';
       phys.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = shader.vertexShader
@@ -2106,6 +2026,7 @@
           .replace('#include <common>', `#include <common>
             uniform sampler2D uMicroNoise;
             uniform vec3 uKeyDir;
+            uniform float uIsHandMat;
             varying vec3 vAvWPos;
             varying vec3 vAvWNrm;
           `)
@@ -2120,18 +2041,27 @@
             float _isSkinColor = smoothstep(0.14, 0.30, _warmChroma) * smoothstep(0.12, 0.24, _lum) * (1.0 - smoothstep(0.78, 0.92, _lum)) * smoothstep(0.02, 0.12, _albedo.r - _albedo.g);
             float _headRegion = smoothstep(0.79, 0.84, _avH);
             float _handRegion = smoothstep(0.41, 0.45, _avH) * (1.0 - smoothstep(0.53, 0.57, _avH)) * smoothstep(0.15, 0.22, abs(vAvWPos.x));
-            float _skinMask = clamp(_headRegion + _handRegion, 0.0, 1.0) * _isSkinColor;
+            float _skinMask = (uIsHandMat > 0.5) ? _isSkinColor : (clamp(_headRegion + _handRegion, 0.0, 1.0) * _isSkinColor);
 
-            // Woven cloth zone (linen blazer + wool trousers, excluding skin & shoes)
-            float _clothMask = (1.0 - _skinMask) * smoothstep(0.08, 0.14, _avH) * (1.0 - smoothstep(0.83, 0.88, _avH));
+            // Natural dry hair mask (crown, temples, nape, beard/brows — excludes cornea eye band so catchlights stay alive!)
+            float _eyeZone = smoothstep(0.896, 0.905, _avH) * (1.0 - smoothstep(0.928, 0.937, _avH))
+              * (1.0 - smoothstep(0.052, 0.072, abs(vAvWPos.x))) * smoothstep(0.015, 0.050, vAvWPos.z);
+            float _hairMask = (1.0 - _skinMask) * (1.0 - _eyeZone) * smoothstep(0.855, 0.895, _avH);
+
+            // Woven cloth zone (linen blazer + wool trousers, excluding skin, hair & shoes)
+            float _clothMask = (1.0 - _skinMask) * (1.0 - _hairMask) * smoothstep(0.08, 0.14, _avH) * (1.0 - smoothstep(0.83, 0.88, _avH));
           `)
           .replace('#include <roughnessmap_fragment>', `
             #include <roughnessmap_fragment>
-            // Calibrate physical roughness: natural matte-satin skin micro-pores & matte woven cloth (zero chrome blobs on eyelids/brows!)
+            // Calibrate physical roughness: natural matte-satin skin micro-pores, matte eyelids/lashes, dry hair & matte woven cloth
             vec2 _skinPoreUV = (vAvWPos.xy + vec2(vAvWPos.z * 0.7, -vAvWPos.z * 0.5)) * 4.2;
             float _poreSample = texture2D(uMicroNoise, _skinPoreUV).a;
-            float _skinRough = mix(0.54, 0.68, _poreSample);
-            roughnessFactor = mix(roughnessFactor, _skinRough, _skinMask * 0.78);
+            float _skinRough = mix(0.56, 0.70, _poreSample);
+            roughnessFactor = mix(roughnessFactor, _skinRough, _skinMask * 0.80);
+            // Keep dark upper-eyelid / lash borders matte (never silvery grazing edge!) while preserving bright sclera/cornea catchlight
+            float _darkEyeRim = _eyeZone * (1.0 - smoothstep(0.18, 0.34, _lum));
+            roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.82), _darkEyeRim * 0.90);
+            roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.88), _hairMask * 0.94);
             roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.85), _clothMask * 0.65);
           `)
           .replace('#include <normal_fragment_maps>', `
@@ -2168,6 +2098,9 @@
           `)
           .replace('#include <lights_fragment_end>', `
             #include <lights_fragment_end>
+            // Dampen plastic/waxy specular glare on hair while preserving natural soft volume
+            reflectedLight.directSpecular *= (1.0 - _hairMask * 0.64);
+            reflectedLight.indirectSpecular *= (1.0 - _hairMask * 0.70);
             // Subtle wrapped skin subsurface scattering along natural window-light terminator (soft editorial tone, never flushed)
             {
               float _ndotl = dot(normalize(vAvWNrm), normalize(uKeyDir));
@@ -2214,10 +2147,21 @@
                 geo.computeTangents();
               }
               if (obj.material) {
+                const prepMat = (m) => {
+                  if (m && /^blueprint_/i.test(m.name || '')) {
+                    m.envMap = currentEnvMap;
+                    m.envMapIntensity = 0.24;
+                    if (m.map) { m.map.anisotropy = MAX_ANISO; m.map.needsUpdate = true; }
+                    if (m.roughnessMap) { m.roughnessMap.anisotropy = MAX_ANISO; m.roughnessMap.needsUpdate = true; }
+                    m.needsUpdate = true;
+                    return m;
+                  }
+                  return enhanceAvatarMaterial(m);
+                };
                 if (Array.isArray(obj.material)) {
-                  obj.material = obj.material.map((m) => enhanceAvatarMaterial(m));
+                  obj.material = obj.material.map(prepMat);
                 } else {
-                  obj.material = enhanceAvatarMaterial(obj.material);
+                  obj.material = prepMat(obj.material);
                 }
               }
               if (geo.index) triangles += geo.index.count / 3;
@@ -2782,11 +2726,123 @@
       };
     };
 
+    // --- Real CC0 Poly Haven 3D Villa Staging ("staged pour des visites", zero procedural furniture!) ---
+    const VILLA_STAGING_PROPS = [
+      // Left panoramic reading & conversation nook (visible in architectural bokeh behind Laurent & in 360°)
+      { id: 'mid_century_lounge_chair', targetH: 0.90, pos: [-2.14, 0.0, -1.36], rotY: 0.72 },
+      { id: 'coffee_table_round_01',    targetH: 0.39, pos: [-1.46, 0.0, -2.18], rotY: 0.30 },
+      { id: 'potted_plant_04',          targetH: 0.26, pos: [-1.38, 0.39, -2.12], rotY: 0.50 },
+      { id: 'ceramic_vase_03',          targetH: 0.28, pos: [-1.60, 0.39, -2.26], rotY: 0.20 },
+      { id: 'potted_plant_01',          targetH: 1.48, pos: [-2.58, 0.0, -2.62], rotY: 0.80 },
+      { id: 'modern_ceiling_lamp_01',   targetH: 0.82, pos: [-1.62, 3.15, -1.80], rotY: 0.0, ceilingMount: true },
+      // Right-wall lounge & shelving vignette (transforms bare right wall in wide & 360° views)
+      { id: 'modern_arm_chair_01',      targetH: 0.86, pos: [2.24, 0.0, 0.32],   rotY: -1.85 },
+      { id: 'side_table_01',            targetH: 0.50, pos: [2.58, 0.0, -0.72],  rotY: -Math.PI / 2 },
+      { id: 'ceramic_vase_02',          targetH: 0.27, pos: [2.58, 0.50, -0.72], rotY: 0.40 },
+      { id: 'steel_frame_shelves_01',   targetH: 1.92, pos: [2.90, 0.0, 1.88],   rotY: -Math.PI / 2 },
+      // Front-left greenery accent beside fluted oak wall (completes full 360° staging)
+      { id: 'potted_plant_02',          targetH: 0.66, pos: [-2.42, 0.0, 2.38],  rotY: 0.90 },
+      // Sculptural stoneware pitcher & curated architectural books on walnut/travertine credenza
+      { id: 'ceramic_vase_04',          targetH: 0.34, pos: [1.62, 0.754, -3.00], rotY: -0.40 },
+      { id: 'book_encyclopedia_set_01', targetH: 0.22, pos: [2.04, 0.754, -3.00], rotY: 0.06 },
+    ];
+
+    window.__stagingStatus = { total: VILLA_STAGING_PROPS.length, loaded: 0, failed: [] };
+
+    async function loadVillaStagingProps() {
+      if (stagingLoaded) return;
+      stagingLoaded = true;
+      const baseUrl = 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k';
+      const phManager = new THREE.LoadingManager();
+      phManager.setURLModifier((url) =>
+        url.replace(
+          /\/Models\/gltf\/1k\/([^/]+)\/textures\/([^/?#]+)\.(\w+)$/i,
+          (_, id, file, ext) => `/Models/${ext.toLowerCase()}/1k/${id}/${file}.${ext}`
+        )
+      );
+      const propLoader = new GLTFLoader(phManager);
+      propLoader.setCrossOrigin('anonymous');
+
+      const tasks = VILLA_STAGING_PROPS.map(async (spec) => {
+        const url = `${baseUrl}/${spec.id}/${spec.id}_1k.gltf`;
+        try {
+          const gltf = await propLoader.loadAsync(url);
+          const root = gltf.scene;
+          root.name = `staging_${spec.id}`;
+
+          // Normalize to exact architectural metric height regardless of upstream export scale
+          root.updateMatrixWorld(true);
+          const b0 = new THREE.Box3().setFromObject(root);
+          const sz0 = new THREE.Vector3();
+          b0.getSize(sz0);
+          const s = spec.targetH / Math.max(sz0.y, 1e-4);
+          root.scale.setScalar(s);
+          root.rotation.y = spec.rotY || 0;
+
+          // Center horizontally on X/Z and ground accurately on floor/tabletop OR ceiling
+          root.updateMatrixWorld(true);
+          const b1 = new THREE.Box3().setFromObject(root);
+          const c1 = new THREE.Vector3();
+          b1.getCenter(c1);
+          root.position.x += spec.pos[0] - c1.x;
+          root.position.z += spec.pos[2] - c1.z;
+          if (spec.ceilingMount) {
+            root.position.y += spec.pos[1] - b1.max.y;
+          } else {
+            root.position.y += spec.pos[1] - b1.min.y;
+          }
+
+          root.traverse((obj) => {
+            if (!obj.isMesh) return;
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (!m) continue;
+              if (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) {
+                const isMetalPart = (m.metalness ?? 0) > 0.45;
+                const isCeramic = spec.id.startsWith('ceramic_vase');
+                m.envMap = currentEnvMap;
+                m.envMapIntensity = isMetalPart ? 0.38 : (isCeramic ? 0.34 : 0.22);
+                if (!isMetalPart && !isCeramic) {
+                  const minRough = spec.id.startsWith('potted_plant') ? 0.66 : 0.64;
+                  const baseCompile = m.onBeforeCompile;
+                  m.onBeforeCompile = (shader, rdr) => {
+                    if (baseCompile) baseCompile(shader, rdr);
+                    shader.fragmentShader = shader.fragmentShader.replace(
+                      '#include <roughnessmap_fragment>',
+                      `#include <roughnessmap_fragment>\nroughnessFactor = max(roughnessFactor, ${minRough.toFixed(2)});`
+                    );
+                  };
+                  m.customProgramCacheKey = () => `staging_matte_${minRough.toFixed(2)}`;
+                }
+                m.needsUpdate = true;
+              }
+              for (const tex of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) {
+                if (tex) tex.anisotropy = Math.min(MAX_ANISO, 8);
+              }
+            }
+          });
+
+          stagingGroup.add(root);
+
+          window.__stagingStatus.loaded++;
+          requestRender(true);
+        } catch (err) {
+          window.__stagingStatus.failed.push(`${spec.id}: ${err?.message || err}`);
+        }
+      });
+
+      await Promise.allSettled(tasks);
+      requestRender(true);
+    }
+
     // Initialize studio with New-Build Luxury Penthouse
     buildDemoPlaceholder();
     resize();
     applyShot('portrait');
     setBackdrop('penthouse');
+    loadVillaStagingProps();
     requestRender(true);
 
     const params = new URLSearchParams(window.location.search);
